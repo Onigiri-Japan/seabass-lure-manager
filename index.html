@@ -6,6 +6,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="LureMgr" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -190,7 +193,7 @@
       </div>
     </section>
 
-    <!-- 仮想ボックスタブ（フェーズ4） -->
+    <!-- 仮想ボックスタブ -->
     <section id="view-boxes" class="view">
       <div class="box-tabs-row">
         <div id="box-tabs" class="box-tabs"></div>
@@ -200,18 +203,25 @@
       <div id="box-content"></div>
     </section>
 
-    <!-- 設定タブ -->
+    <!-- 設定タブ（バックアップ＆復元） -->
     <section id="view-settings" class="view">
       <div class="settings-card">
-        <h2>データ管理（バックアップ）</h2>
+        <h2>データ管理（バックアップ / 復元）</h2>
         <p class="settings-note">
           データはこのiPhone（ブラウザ内のLocalStorage）に保存されています。
-          機種変更やアプリ更新に備え、JSON形式でバックアップできます。
+          機種変更や将来のアプリ版（.ipa）への移行に備え、JSON形式で書き出し・復元できます。
         </p>
         <div class="settings-actions">
-          <button id="btn-export-json" class="btn btn-primary">JSONをダウンロード</button>
+          <button id="btn-export-json" class="btn btn-primary">JSONバックアップをダウンロード</button>
+          <button id="btn-import-json" class="btn btn-secondary">JSONファイルから復元する</button>
+          <input type="file" id="import-file-input" accept=".json,application/json" class="hidden" />
           <button id="btn-reset-data" class="btn btn-danger">初期データにリセット</button>
         </div>
+      </div>
+
+      <div class="settings-card">
+        <h2>アプリ状態（PWA / オフライン）</h2>
+        <p class="settings-note" id="pwa-status-text">オフラインキャッシュを確認中...</p>
       </div>
     </section>
   </main>
