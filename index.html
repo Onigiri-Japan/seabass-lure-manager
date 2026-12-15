@@ -36,6 +36,19 @@
           <span>ロスト(0)表示</span>
         </label>
       </div>
+      <div class="sort-row">
+        <select id="genre-filter" aria-label="ジャンル絞り込み">
+          <option value="ALL">全ジャンル</option>
+        </select>
+        <select id="sort-select" aria-label="並び替え">
+          <option value="default">登録順</option>
+          <option value="genre">ジャンル順</option>
+          <option value="name">名前順</option>
+          <option value="sizeDesc">サイズ大→小</option>
+          <option value="weightDesc">重量重→軽</option>
+          <option value="stockDesc">所持数多い順</option>
+        </select>
+      </div>
     </div>
   </header>
 
@@ -46,7 +59,7 @@
       <div id="lure-list" class="lure-list"></div>
     </section>
 
-    <!-- 購入・ロスト管理タブ（フェーズ3） -->
+    <!-- 購入・ロスト管理タブ -->
     <section id="view-stock" class="view">
       <div class="sub-tabs">
         <button class="sub-tab active" data-subtab="purchase">購入登録</button>
@@ -177,12 +190,14 @@
       </div>
     </section>
 
-    <!-- ボックスタブ（フェーズ4準備中） -->
-    <section id="view-placeholder" class="view">
-      <div class="placeholder-card">
-        <h2 id="placeholder-title">仮想ボックス編成（フェーズ4）</h2>
-        <p id="placeholder-desc">メイホウ180V / 140 / 120 のケース編成機能を次のフェーズで実装します。</p>
+    <!-- 仮想ボックスタブ（フェーズ4） -->
+    <section id="view-boxes" class="view">
+      <div class="box-tabs-row">
+        <div id="box-tabs" class="box-tabs"></div>
+        <button id="btn-add-box" class="btn-add-box" type="button">＋ 新規</button>
       </div>
+
+      <div id="box-content"></div>
     </section>
 
     <!-- 設定タブ -->
@@ -220,6 +235,7 @@
     </button>
   </nav>
 
+  <!-- ルアー詳細モーダル -->
   <div id="detail-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="modal-backdrop"></div>
     <div class="modal-sheet">
@@ -228,6 +244,35 @@
         <button id="modal-close" class="modal-close" aria-label="閉じる">✕</button>
       </div>
       <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ボックス作成・編集モーダル -->
+  <div id="box-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="box-modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="box-modal-title">新規ボックス登録</h2>
+        <button id="box-modal-close" class="modal-close" aria-label="閉じる">✕</button>
+      </div>
+      <form id="box-form">
+        <input type="hidden" id="box-edit-id" />
+        <div class="form-group">
+          <label for="box-name-input">ボックス銘柄・名前 <span class="req">*</span></label>
+          <input type="text" id="box-name-input" placeholder="例：メイホウ リバーシブル165" required />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="box-slots-input">収納枠数 <span class="req">*</span></label>
+            <input type="number" id="box-slots-input" min="1" max="50" value="10" required />
+          </div>
+          <div class="form-group">
+            <label for="box-maxsize-input">限界サイズ(mm) <span class="req">*</span></label>
+            <input type="number" id="box-maxsize-input" min="10" max="500" value="140" required />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">保存する</button>
+      </form>
     </div>
   </div>
 

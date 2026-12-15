@@ -2,9 +2,12 @@ const STORAGE_KEY = "seabass_lure_manager_v1";
 
 let appState = null;
 let currentTypeFilter = "ALL";
+let currentGenreFilter = "ALL";
+let currentSort = "default";
 let searchQuery = "";
 let showLost = true;
 let purchaseMode = "existing";
+let activeBoxId = null;
 
 async function initApp() {
   const saved = localStorage.getItem(STORAGE_KEY);
@@ -25,6 +28,10 @@ async function initApp() {
   appState.purchaseHistory = appState.purchaseHistory || [];
   appState.lostHistory = appState.lostHistory || [];
   appState.boxes = appState.boxes || [];
+
+  if (appState.boxes.length > 0) {
+    activeBoxId = appState.boxes[0].id;
+  }
 
   setDefaultDates();
   bindEvents();
@@ -69,6 +76,16 @@ function bindEvents() {
     renderList();
   });
 
+  document.getElementById("genre-filter").addEventListener("change", (e) => {
+    currentGenreFilter = e.target.value;
+    renderList();
+  });
+
+  document.getElementById("sort-select").addEventListener("change", (e) => {
+    currentSort = e.target.value;
+    renderList();
+  });
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -84,6 +101,11 @@ function bindEvents() {
   document.getElementById("purchase-form").addEventListener("submit", handlePurchaseSubmit);
   document.getElementById("lost-form").addEventListener("submit", handleLostSubmit);
 
+  document.getElementById("btn-add-box").addEventListener("click", () => openBoxModal(null));
+  document.getElementById("box-form").addEventListener("submit", handleBoxFormSubmit);
+  document.getElementById("box-modal-backdrop").addEventListener("click", closeBoxModal);
+  document.getElementById("box-modal-close").addEventListener("click", closeBoxModal);
+
   document.getElementById("modal-backdrop").addEventListener("click", closeModal);
   document.getElementById("modal-close").addEventListener("click", closeModal);
 
@@ -97,19 +119,20 @@ function switchTab(tab) {
   });
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
 
-  const listControls = document.getElementById("list-controls");
-  listControls.classList.toggle("hidden", tab !== "list");
+  document.getElementById("list-controls").classList.toggle("hidden", tab !== "list");
 
   if (tab === "list") {
     document.getElementById("view-list").classList.add("active");
+    renderList();
   } else if (tab === "stock") {
     document.getElementById("view-stock").classList.add("active");
     renderStockForms();
     renderHistory();
+  } else if (tab === "boxes") {
+    document.getElementById("view-boxes").classList.add("active");
+    renderBoxes();
   } else if (tab === "settings") {
     document.getElementById("view-settings").classList.add("active");
-  } else {
-    document.getElementById("view-placeholder").classList.add("active");
   }
 }
 
@@ -137,15 +160,30 @@ function setPurchaseMode(mode) {
 
 function renderAll() {
   renderSummaryBadge();
+  renderGenreOptions();
   renderList();
   renderStockForms();
   renderHistory();
+  renderBoxes();
 }
 
 function renderSummaryBadge() {
   const totalModels = appState.lures.length;
   const totalStock = appState.lures.reduce((sum, l) => sum + l.stock, 0);
   document.getElementById("summary-badge").textContent = `${totalModels}種 / ${totalStock}個`;
+}
+
+function renderGenreOptions() {
+  const select = document.getElementById("genre-filter");
+  const prev = select.value;
+  const genres = [...new Set(appState.lures.map((l) => l.genre))].sort((a, b) => a.localeCompare(b, "ja"));
+  select.innerHTML = `<option value="ALL">全ジャンル (${genres.length})</option>` +
+    genres.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
+  if (prev === "ALL" || genres.includes(prev)) {
+    select.value = prev;
+  } else {
+    currentGenreFilter = "ALL";
+  }
 }
 
 function getTypeShort(typeStr) {
@@ -158,15 +196,28 @@ function getTypeShort(typeStr) {
 function renderList() {
   renderSummaryBadge();
 
-  const filtered = appState.lures.filter((lure) => {
+  let filtered = appState.lures.filter((lure) => {
     if (!showLost && lure.stock === 0) return false;
     if (currentTypeFilter !== "ALL" && lure.type !== currentTypeFilter) return false;
+    if (currentGenreFilter !== "ALL" && lure.genre !== currentGenreFilter) return false;
     if (searchQuery) {
       const target = `${lure.name} ${lure.maker} ${lure.genre}`.toLowerCase();
       if (!target.includes(searchQuery)) return false;
     }
     return true;
   });
+
+  if (currentSort === "genre") {
+    filtered = [...filtered].sort((a, b) => a.genre.localeCompare(b.genre, "ja") || a.name.localeCompare(b.name, "ja"));
+  } else if (currentSort === "name") {
+    filtered = [...filtered].sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  } else if (currentSort === "sizeDesc") {
+    filtered = [...filtered].sort((a, b) => b.sizeMm - a.sizeMm);
+  } else if (currentSort === "weightDesc") {
+    filtered = [...filtered].sort((a, b) => b.weightG - a.weightG);
+  } else if (currentSort === "stockDesc") {
+    filtered = [...filtered].sort((a, b) => b.stock - a.stock);
+  }
 
   document.getElementById("lure-count-bar").textContent = `${filtered.length} 件表示中`;
 
@@ -303,7 +354,6 @@ function recordLost(lureId, date, memo) {
 
   lure.stock -= 1;
 
-  // 仮想ボックス編成との連動（所持数を超えた場合は自動で減らす）
   if (Array.isArray(appState.boxes)) {
     appState.boxes.forEach((box) => {
       if (!Array.isArray(box.items)) return;
@@ -374,12 +424,365 @@ function renderHistory() {
   }
 }
 
+/* ===== 仮想ボックス編成（フェーズ4） ===== */
+function getBoxUsedSlots(box) {
+  return (box.items || []).reduce((sum, item) => sum + item.qty, 0);
+}
+
+function findOtherBoxForLure(lureId, excludeBoxId) {
+  return appState.boxes.find(
+    (b) => b.id !== excludeBoxId && (b.items || []).some((i) => i.lureId === lureId && i.qty > 0)
+  );
+}
+
+function classifyRange(rangeStr) {
+  const s = String(rangeStr || "");
+  if (s.includes("ボトム") || s.includes("1.8m") || s.includes("2m") || s.includes("オールレンジ")) {
+    return "ディープ・ボトム";
+  }
+  if (s.includes("100cm") || s.includes("120cm") || s.includes("150cm") || s.includes("1.5m")) {
+    return "ミドル (80〜150cm)";
+  }
+  if (s.includes("60cm") || s.includes("80cm") || s.includes("20cm〜")) {
+    return "シャロー (〜80cm)";
+  }
+  return "表層・直下 (〜50cm)";
+}
+
+function renderBoxes() {
+  const tabsEl = document.getElementById("box-tabs");
+  const contentEl = document.getElementById("box-content");
+
+  if (appState.boxes.length === 0) {
+    tabsEl.innerHTML = "";
+    contentEl.innerHTML = `<div class="box-card"><div class="empty-text">ボックスがありません。「＋ 新規」から作成してください。</div></div>`;
+    return;
+  }
+
+  if (!appState.boxes.some((b) => b.id === activeBoxId)) {
+    activeBoxId = appState.boxes[0].id;
+  }
+
+  tabsEl.innerHTML = appState.boxes
+    .map((b) => {
+      const used = getBoxUsedSlots(b);
+      return `<button class="box-tab${b.id === activeBoxId ? " active" : ""}" data-box-id="${b.id}">${escapeHtml(b.name)} (${used}/${b.maxSlots})</button>`;
+    })
+    .join("");
+
+  tabsEl.querySelectorAll(".box-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeBoxId = btn.dataset.boxId;
+      renderBoxes();
+    });
+  });
+
+  const box = appState.boxes.find((b) => b.id === activeBoxId);
+  const usedSlots = getBoxUsedSlots(box);
+  const fillPct = Math.min(100, Math.round((usedSlots / box.maxSlots) * 100));
+
+  // 戦力分析の計算
+  let totalWeight = 0;
+  let totalCount = 0;
+  const typeCounts = { フローティング: 0, シンキング: 0, サスペンド: 0 };
+  const rangeCounts = {
+    "表層・直下 (〜50cm)": 0,
+    "シャロー (〜80cm)": 0,
+    "ミドル (80〜150cm)": 0,
+    "ディープ・ボトム": 0,
+  };
+  const genreCounts = {};
+
+  const resolvedItems = [];
+  (box.items || []).forEach((item) => {
+    const lure = appState.lures.find((l) => l.id === item.lureId);
+    if (!lure) return;
+    resolvedItems.push({ item, lure });
+    totalCount += item.qty;
+    totalWeight += (lure.weightG || 0) * item.qty;
+    if (typeCounts[lure.type] !== undefined) {
+      typeCounts[lure.type] += item.qty;
+    }
+    const rCat = classifyRange(lure.range);
+    rangeCounts[rCat] = (rangeCounts[rCat] || 0) + item.qty;
+    genreCounts[lure.genre] = (genreCounts[lure.genre] || 0) + item.qty;
+  });
+
+  const avgWeight = totalCount > 0 ? (totalWeight / totalCount).toFixed(1) : "0.0";
+
+  const rangeBarsHtml = Object.entries(rangeCounts)
+    .map(([label, cnt]) => {
+      const pct = totalCount > 0 ? Math.round((cnt / totalCount) * 100) : 0;
+      return `
+        <div class="bar-row">
+          <span class="bar-label">${label}</span>
+          <div class="bar-track"><div class="bar-fill range" style="width:${pct}%"></div></div>
+          <span class="bar-count">${cnt}個</span>
+        </div>
+      `;
+    })
+    .join("");
+
+  const genreEntries = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]);
+  const genreBarsHtml = genreEntries.length
+    ? genreEntries
+        .map(([g, cnt]) => {
+          const pct = Math.round((cnt / totalCount) * 100);
+          return `
+            <div class="bar-row">
+              <span class="bar-label">${escapeHtml(g)}</span>
+              <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+              <span class="bar-count">${cnt}個</span>
+            </div>
+          `;
+        })
+        .join("")
+    : `<div class="empty-text">ルアーを入れると内訳が表示されます。</div>`;
+
+  const itemsHtml = resolvedItems.length
+    ? resolvedItems
+        .map(({ item, lure }) => {
+          const canAddMore = item.qty < lure.stock && usedSlots < box.maxSlots;
+          return `
+            <div class="box-item-row">
+              <div class="box-item-info">
+                <div class="box-item-name">${escapeHtml(lure.name)}</div>
+                <div class="box-item-sub">
+                  ${lure.sizeMm}mm / ${lure.weightG}g ・ ${escapeHtml(lure.range)}（所持${lure.stock}）
+                </div>
+              </div>
+              <div class="qty-stepper">
+                <button class="step-btn" data-action="dec" data-lure-id="${lure.id}">－</button>
+                <span class="step-qty">${item.qty}</span>
+                <button class="step-btn" data-action="inc" data-lure-id="${lure.id}" ${canAddMore ? "" : "disabled"}>＋</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("")
+    : `<div class="empty-text">このボックスにはまだルアーが入っていません。</div>`;
+
+  // 追加可能なルアー候補
+  const candidateLures = [...appState.lures]
+    .filter((l) => l.stock > 0)
+    .sort((a, b) => a.name.localeCompare(b.name, "ja"));
+
+  const optionsHtml = candidateLures
+    .map((l) => {
+      const otherBox = findOtherBoxForLure(l.id, box.id);
+      const inThisBox = (box.items || []).find((i) => i.lureId === l.id);
+      const overSize = l.sizeMm > box.maxSizeMm;
+
+      let note = `${l.sizeMm}mm/${l.weightG}g 所持${l.stock}`;
+      let disabled = false;
+
+      if (overSize) {
+        note = `サイズ超過(${l.sizeMm}mm > ${box.maxSizeMm}mm)`;
+        disabled = true;
+      } else if (otherBox) {
+        note = `${otherBox.name}に編成中`;
+        disabled = true;
+      } else if (inThisBox && inThisBox.qty >= l.stock) {
+        note = `所持上限(${l.stock}個投入済)`;
+        disabled = true;
+      }
+
+      return `<option value="${l.id}" ${disabled ? "disabled" : ""}>${escapeHtml(l.name)} [${note}]</option>`;
+    })
+    .join("");
+
+  contentEl.innerHTML = `
+    <div class="box-card">
+      <div class="box-header-row">
+        <h2 class="box-title">${escapeHtml(box.name)}</h2>
+        <div class="box-actions-inline">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-box">編集</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-delete-box">削除</button>
+        </div>
+      </div>
+      <div class="box-meta-line">
+        <span>使用枠：<strong>${usedSlots} / ${box.maxSlots} 枠</strong></span>
+        <span>投入限界サイズ：<strong>${box.maxSizeMm} mm</strong></span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill${usedSlots >= box.maxSlots ? " full" : ""}" style="width:${fillPct}%"></div>
+      </div>
+    </div>
+
+    <div class="box-card">
+      <h3 class="analysis-title">戦力分析</h3>
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">総重量</div>
+          <div class="kpi-val">${totalWeight.toFixed(1)}g</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">平均重量</div>
+          <div class="kpi-val">${avgWeight}g</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">F / S / SP</div>
+          <div class="kpi-val">${typeCounts["フローティング"]} / ${typeCounts["シンキング"]} / ${typeCounts["サスペンド"]}</div>
+        </div>
+      </div>
+      <div class="dist-section">
+        <div class="dist-heading">レンジ分布</div>
+        ${rangeBarsHtml}
+      </div>
+      <div class="dist-section">
+        <div class="dist-heading">ジャンル内訳</div>
+        ${genreBarsHtml}
+      </div>
+    </div>
+
+    <div class="box-card">
+      <h3 class="analysis-title">ルアー追加（残り ${Math.max(0, box.maxSlots - usedSlots)} 枠）</h3>
+      <div class="add-to-box-row">
+        <select id="box-add-select">${optionsHtml}</select>
+        <button type="button" class="btn btn-primary" id="btn-add-to-box" ${usedSlots >= box.maxSlots ? "disabled" : ""}>投入</button>
+      </div>
+    </div>
+
+    <div class="box-card">
+      <h3 class="analysis-title">編成中のルアー（${totalCount}個）</h3>
+      ${itemsHtml}
+    </div>
+  `;
+
+  document.getElementById("btn-edit-box").addEventListener("click", () => openBoxModal(box));
+  document.getElementById("btn-delete-box").addEventListener("click", () => deleteBox(box));
+  document.getElementById("btn-add-to-box").addEventListener("click", () => {
+    const sel = document.getElementById("box-add-select");
+    const opt = sel.options[sel.selectedIndex];
+    if (!opt || opt.disabled || !sel.value) {
+      showToast("投入可能なルアーを選択してください");
+      return;
+    }
+    changeBoxItemQty(box.id, sel.value, 1);
+  });
+
+  contentEl.querySelectorAll(".step-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const delta = btn.dataset.action === "inc" ? 1 : -1;
+      changeBoxItemQty(box.id, btn.dataset.lureId, delta);
+    });
+  });
+}
+
+function changeBoxItemQty(boxId, lureId, delta) {
+  const box = appState.boxes.find((b) => b.id === boxId);
+  const lure = appState.lures.find((l) => l.id === lureId);
+  if (!box || !lure) return;
+
+  box.items = box.items || [];
+  const used = getBoxUsedSlots(box);
+
+  if (delta > 0) {
+    if (used >= box.maxSlots) {
+      showToast("ボックスの枠がいっぱいです");
+      return;
+    }
+    if (lure.sizeMm > box.maxSizeMm) {
+      showToast(`サイズ上限(${box.maxSizeMm}mm)を超えています`);
+      return;
+    }
+    if (findOtherBoxForLure(lureId, boxId)) {
+      showToast("他のボックスにすでに登録されています");
+      return;
+    }
+  }
+
+  let item = box.items.find((i) => i.lureId === lureId);
+  if (!item && delta > 0) {
+    if (lure.stock < 1) return;
+    box.items.push({ lureId, qty: 1 });
+  } else if (item) {
+    const nextQty = item.qty + delta;
+    if (nextQty > lure.stock) {
+      showToast(`所持数(${lure.stock}個)を超えて編成できません`);
+      return;
+    }
+    if (nextQty <= 0) {
+      box.items = box.items.filter((i) => i.lureId !== lureId);
+    } else {
+      item.qty = nextQty;
+    }
+  }
+
+  saveState();
+  renderBoxes();
+}
+
+function openBoxModal(box) {
+  document.getElementById("box-edit-id").value = box ? box.id : "";
+  document.getElementById("box-modal-title").textContent = box ? "ボックス設定を編集" : "新規ボックス登録";
+  document.getElementById("box-name-input").value = box ? box.name : "";
+  document.getElementById("box-slots-input").value = box ? box.maxSlots : 10;
+  document.getElementById("box-maxsize-input").value = box ? box.maxSizeMm : 140;
+  document.getElementById("box-modal").classList.remove("hidden");
+}
+
+function closeBoxModal() {
+  document.getElementById("box-modal").classList.add("hidden");
+}
+
+function handleBoxFormSubmit(e) {
+  e.preventDefault();
+  const editId = document.getElementById("box-edit-id").value;
+  const name = document.getElementById("box-name-input").value.trim();
+  const maxSlots = Math.max(1, parseInt(document.getElementById("box-slots-input").value, 10) || 1);
+  const maxSizeMm = Math.max(10, parseInt(document.getElementById("box-maxsize-input").value, 10) || 10);
+  if (!name) return;
+
+  if (editId) {
+    const box = appState.boxes.find((b) => b.id === editId);
+    if (box) {
+      box.name = name;
+      box.maxSlots = maxSlots;
+      box.maxSizeMm = maxSizeMm;
+    }
+    showToast(`${name} を更新しました`);
+  } else {
+    const newBox = {
+      id: `box_${Date.now().toString(36)}`,
+      name,
+      maxSlots,
+      maxSizeMm,
+      items: [],
+    };
+    appState.boxes.push(newBox);
+    activeBoxId = newBox.id;
+    showToast(`${name} を作成しました`);
+  }
+
+  saveState();
+  closeBoxModal();
+  renderBoxes();
+}
+
+function deleteBox(box) {
+  if (!confirm(`ボックス「${box.name}」を削除しますか？（中のルアーは所持在庫に戻ります）`)) return;
+  appState.boxes = appState.boxes.filter((b) => b.id !== box.id);
+  if (appState.boxes.length > 0) {
+    activeBoxId = appState.boxes[0].id;
+  } else {
+    activeBoxId = null;
+  }
+  saveState();
+  renderBoxes();
+  showToast(`${box.name} を削除しました`);
+}
+
+/* ===== 詳細モーダル・共通 ===== */
 function openModal(lure) {
+  const assignedBox = appState.boxes.find((b) => (b.items || []).some((i) => i.lureId === lure.id));
+  const boxText = assignedBox ? assignedBox.name : "未編成";
+
   document.getElementById("modal-title").textContent = lure.name;
   document.getElementById("modal-body").innerHTML = `
     <div class="spec-grid">
       <div class="spec-item"><div class="spec-label">メーカー</div><div class="spec-value">${escapeHtml(lure.maker)}</div></div>
-      <div class="spec-item"><div class="spec-label">所持数</div><div class="spec-value">${lure.stock} 個</div></div>
+      <div class="spec-item"><div class="spec-label">所持数 / 編成先</div><div class="spec-value">${lure.stock} 個 (${escapeHtml(boxText)})</div></div>
       <div class="spec-item"><div class="spec-label">ジャンル</div><div class="spec-value">${escapeHtml(lure.genre)}</div></div>
       <div class="spec-item"><div class="spec-label">タイプ（浮力）</div><div class="spec-value">${escapeHtml(lure.type)}</div></div>
       <div class="spec-item"><div class="spec-label">サイズ / 重量</div><div class="spec-value">${lure.sizeMm}mm / ${lure.weightG}g</div></div>
@@ -440,6 +843,7 @@ async function resetData() {
   const res = await fetch("./data/initial_lures.json");
   appState = await res.json();
   saveState();
+  if (appState.boxes.length > 0) activeBoxId = appState.boxes[0].id;
   renderAll();
   switchTab("list");
   showToast("初期データにリセットしました");

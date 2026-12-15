@@ -9,6 +9,7 @@
   --accent-dark: #0284c7;
   --success: #34d399;
   --danger: #f87171;
+  --warn: #fbbf24;
   --type-f: #34d399;
   --type-s: #60a5fa;
   --type-sp: #fbbf24;
@@ -70,7 +71,7 @@ body {
 
 .search-row input {
   width: 100%;
-  height: 42px;
+  height: 40px;
   padding: 0 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -97,13 +98,13 @@ body {
 }
 
 .chip {
-  height: 32px;
+  height: 30px;
   padding: 0 11px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -121,6 +122,23 @@ body {
   font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+.sort-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sort-row select {
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
 }
 
 .main-content {
@@ -215,7 +233,7 @@ body {
 .type-tag.s { color: var(--type-s); }
 .type-tag.sp { color: var(--type-sp); }
 
-/* Sub-tabs & Forms (Phase 3) */
+/* Sub-tabs & Forms */
 .sub-tabs {
   display: flex;
   gap: 6px;
@@ -252,12 +270,13 @@ body {
 }
 
 .form-card,
-.placeholder-card,
-.settings-card {
+.settings-card,
+.box-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 16px;
+  padding: 14px;
+  margin-bottom: 12px;
 }
 
 .mode-switch {
@@ -338,6 +357,13 @@ body {
   cursor: pointer;
 }
 
+.btn-sm {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
 .btn-full {
   width: 100%;
 }
@@ -345,6 +371,12 @@ body {
 .btn-primary {
   background: var(--accent-dark);
   color: #fff;
+}
+
+.btn-secondary {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 
 .btn-danger {
@@ -401,6 +433,263 @@ body {
   font-size: 13px;
   color: var(--text-muted);
   padding: 10px 0;
+}
+
+/* Virtual Boxes (Phase 4) */
+.box-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.box-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  flex: 1;
+  padding-bottom: 2px;
+}
+
+.box-tab {
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.box-tab.active {
+  background: var(--accent-dark);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn-add-box {
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px dashed var(--accent);
+  background: rgba(56, 189, 248, 0.1);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.box-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.box-title {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.box-actions-inline {
+  display: flex;
+  gap: 6px;
+}
+
+.box-meta-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+.progress-track {
+  height: 8px;
+  background: var(--bg);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.progress-fill.full {
+  background: var(--warn);
+}
+
+.analysis-title {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0 0 10px;
+  color: var(--accent);
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.kpi-box {
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 8px;
+  text-align: center;
+}
+
+.kpi-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.kpi-val {
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.dist-section {
+  margin-top: 10px;
+}
+
+.dist-heading {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+
+.bar-label {
+  width: 115px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar-track {
+  flex: 1;
+  height: 8px;
+  background: var(--bg);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  background: var(--success);
+  border-radius: 999px;
+}
+
+.bar-fill.range {
+  background: var(--accent);
+}
+
+.bar-count {
+  width: 34px;
+  text-align: right;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.box-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.box-item-row:last-child {
+  border-bottom: none;
+}
+
+.box-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.box-item-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.box-item-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.qty-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.step-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.step-btn:disabled {
+  opacity: 0.35;
+}
+
+.step-qty {
+  min-width: 22px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.add-to-box-row {
+  display: flex;
+  gap: 8px;
+}
+
+.add-to-box-row select {
+  flex: 1;
+  height: 42px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.add-to-box-row button {
+  flex-shrink: 0;
+  padding: 0 14px;
+  height: 42px;
 }
 
 .settings-note {
