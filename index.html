@@ -10,46 +10,182 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="app-header">
+  <header class="app-header" id="app-header">
     <div class="header-top">
       <h1>Seabass Lure Manager</h1>
       <span id="summary-badge" class="summary-badge">読込中...</span>
     </div>
-    <div class="search-row">
-      <input
-        type="search"
-        id="search-input"
-        placeholder="ルアー名・メーカー・ジャンルで検索"
-        autocomplete="off"
-      />
-    </div>
-    <div class="filter-row">
-      <div class="chip-group" id="type-filters">
-        <button class="chip active" data-type="ALL">すべて</button>
-        <button class="chip" data-type="フローティング">F</button>
-        <button class="chip" data-type="シンキング">S</button>
-        <button class="chip" data-type="サスペンド">SP</button>
+    <div id="list-controls">
+      <div class="search-row">
+        <input
+          type="search"
+          id="search-input"
+          placeholder="ルアー名・メーカー・ジャンルで検索"
+          autocomplete="off"
+        />
       </div>
-      <label class="toggle-lost">
-        <input type="checkbox" id="show-lost-toggle" checked />
-        <span>ロスト(0)表示</span>
-      </label>
+      <div class="filter-row">
+        <div class="chip-group" id="type-filters">
+          <button class="chip active" data-type="ALL">すべて</button>
+          <button class="chip" data-type="フローティング">F</button>
+          <button class="chip" data-type="シンキング">S</button>
+          <button class="chip" data-type="サスペンド">SP</button>
+        </div>
+        <label class="toggle-lost">
+          <input type="checkbox" id="show-lost-toggle" checked />
+          <span>ロスト(0)表示</span>
+        </label>
+      </div>
     </div>
   </header>
 
   <main class="main-content">
+    <!-- 一覧タブ -->
     <section id="view-list" class="view active">
       <div id="lure-count-bar" class="count-bar"></div>
       <div id="lure-list" class="lure-list"></div>
     </section>
 
-    <section id="view-placeholder" class="view">
-      <div class="placeholder-card">
-        <h2 id="placeholder-title">準備中</h2>
-        <p id="placeholder-desc">次のフェーズで実装予定です。</p>
+    <!-- 購入・ロスト管理タブ（フェーズ3） -->
+    <section id="view-stock" class="view">
+      <div class="sub-tabs">
+        <button class="sub-tab active" data-subtab="purchase">購入登録</button>
+        <button class="sub-tab" data-subtab="lost">ロスト登録</button>
+        <button class="sub-tab" data-subtab="history">履歴</button>
+      </div>
+
+      <!-- 購入登録フォーム -->
+      <div id="subview-purchase" class="subview active">
+        <div class="form-card">
+          <div class="mode-switch">
+            <button type="button" class="mode-btn active" data-mode="existing">既存ルアーを追加購入</button>
+            <button type="button" class="mode-btn" data-mode="new">新製品を新規登録</button>
+          </div>
+
+          <form id="purchase-form">
+            <div id="existing-lure-group" class="form-group">
+              <label for="purchase-lure-select">対象ルアー</label>
+              <select id="purchase-lure-select" required></select>
+            </div>
+
+            <div id="new-lure-fields" class="hidden">
+              <div class="form-group">
+                <label for="new-lure-name">ルアー名 <span class="req">*</span></label>
+                <input type="text" id="new-lure-name" placeholder="例：カゲロウ 124F" />
+              </div>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="new-lure-maker">メーカー <span class="req">*</span></label>
+                  <input type="text" id="new-lure-maker" placeholder="例：メガバス" />
+                </div>
+                <div class="form-group">
+                  <label for="new-lure-genre">ジャンル <span class="req">*</span></label>
+                  <input type="text" id="new-lure-genre" placeholder="例：ミノー" />
+                </div>
+              </div>
+              <div class="form-row-3">
+                <div class="form-group">
+                  <label for="new-lure-type">タイプ</label>
+                  <select id="new-lure-type">
+                    <option value="フローティング">F</option>
+                    <option value="シンキング">S</option>
+                    <option value="サスペンド">SP</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="new-lure-size">サイズ(mm)</label>
+                  <input type="number" step="0.1" id="new-lure-size" placeholder="124" />
+                </div>
+                <div class="form-group">
+                  <label for="new-lure-weight">重量(g)</label>
+                  <input type="number" step="0.1" id="new-lure-weight" placeholder="22" />
+                </div>
+              </div>
+              <div class="form-row-3">
+                <div class="form-group">
+                  <label for="new-lure-range">レンジ</label>
+                  <input type="text" id="new-lure-range" placeholder="0〜20cm" />
+                </div>
+                <div class="form-group">
+                  <label for="new-lure-hook">フック</label>
+                  <input type="text" id="new-lure-hook" placeholder="#4×3" />
+                </div>
+                <div class="form-group">
+                  <label for="new-lure-ring">リング</label>
+                  <input type="text" id="new-lure-ring" placeholder="#3" />
+                </div>
+              </div>
+            </div>
+
+            <div class="form-row-3">
+              <div class="form-group">
+                <label for="purchase-date">購入日 <span class="req">*</span></label>
+                <input type="date" id="purchase-date" required />
+              </div>
+              <div class="form-group">
+                <label for="purchase-qty">購入数 <span class="req">*</span></label>
+                <input type="number" id="purchase-qty" min="1" value="1" required />
+              </div>
+              <div class="form-group">
+                <label for="purchase-price">単価(円)</label>
+                <input type="number" id="purchase-price" min="0" placeholder="2200" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="purchase-memo">メモ（カラー・店舗など）</label>
+              <input type="text" id="purchase-memo" placeholder="例：マットチャート / 釣具のポイント" />
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-full">購入を登録して在庫を増やす</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- ロスト登録フォーム -->
+      <div id="subview-lost" class="subview">
+        <div class="form-card">
+          <form id="lost-form">
+            <div class="form-group">
+              <label for="lost-lure-select">ロストしたルアー（所持中のみ）</label>
+              <select id="lost-lure-select" required></select>
+            </div>
+            <div class="form-group">
+              <label for="lost-date">ロスト日 <span class="req">*</span></label>
+              <input type="date" id="lost-date" required />
+            </div>
+            <div class="form-group">
+              <label for="lost-memo">メモ（場所・状況など）</label>
+              <input type="text" id="lost-memo" placeholder="例：橋脚の明暗で根掛かり" />
+            </div>
+            <p class="form-hint">※ 登録すると所持数が1個減り、仮想ボックスに編成されている場合は自動で調整されます。</p>
+            <button type="submit" class="btn btn-danger btn-full">ロストを登録して在庫を1減らす</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 購入・ロスト履歴 -->
+      <div id="subview-history" class="subview">
+        <div class="history-section">
+          <h3>購入履歴</h3>
+          <div id="purchase-history-list" class="history-list"></div>
+        </div>
+        <div class="history-section">
+          <h3>ロスト履歴</h3>
+          <div id="lost-history-list" class="history-list"></div>
+        </div>
       </div>
     </section>
 
+    <!-- ボックスタブ（フェーズ4準備中） -->
+    <section id="view-placeholder" class="view">
+      <div class="placeholder-card">
+        <h2 id="placeholder-title">仮想ボックス編成（フェーズ4）</h2>
+        <p id="placeholder-desc">メイホウ180V / 140 / 120 のケース編成機能を次のフェーズで実装します。</p>
+      </div>
+    </section>
+
+    <!-- 設定タブ -->
     <section id="view-settings" class="view">
       <div class="settings-card">
         <h2>データ管理（バックアップ）</h2>
@@ -94,6 +230,8 @@
       <div id="modal-body" class="modal-body"></div>
     </div>
   </div>
+
+  <div id="toast" class="toast hidden"></div>
 
   <script src="app.js"></script>
 </body>
