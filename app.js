@@ -29,6 +29,7 @@ async function initApp() {
 
   appState.purchaseHistory = appState.purchaseHistory || [];
   appState.lostHistory = appState.lostHistory || [];
+  appState.catchLogs = appState.catchLogs || [];
   appState.boxes = appState.boxes || [];
 
   if (appState.boxes.length > 0) {
@@ -73,10 +74,24 @@ function getTodayStr() {
   return `${y}-${m}-${day}`;
 }
 
+function getRoundedDateTimeLocalStr() {
+  const d = new Date();
+  const mins = d.getMinutes();
+  const roundedMins = mins < 30 ? 0 : 30;
+  d.setMinutes(roundedMins, 0, 0);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${y}-${m}-${day}T${hh}:${mm}`;
+}
+
 function setDefaultDates() {
   const today = getTodayStr();
   document.getElementById("purchase-date").value = today;
   document.getElementById("lost-date").value = today;
+  document.getElementById("catch-datetime").value = getRoundedDateTimeLocalStr();
 }
 
 function bindEvents() {
@@ -123,6 +138,7 @@ function bindEvents() {
 
   document.getElementById("purchase-form").addEventListener("submit", handlePurchaseSubmit);
   document.getElementById("lost-form").addEventListener("submit", handleLostSubmit);
+  document.getElementById("catch-form").addEventListener("submit", handleCatchSubmit);
 
   document.getElementById("btn-add-box").addEventListener("click", () => openBoxModal(null));
   document.getElementById("box-form").addEventListener("submit", handleBoxFormSubmit);
@@ -169,6 +185,9 @@ function switchSubTab(subtab) {
   });
   document.querySelectorAll(".subview").forEach((v) => v.classList.remove("active"));
   document.getElementById(`subview-${subtab}`).classList.add("active");
+  if (subtab === "catch") {
+    document.getElementById("catch-datetime").value = getRoundedDateTimeLocalStr();
+  }
   if (subtab === "history") renderHistory();
 }
 
@@ -259,6 +278,8 @@ function renderList() {
     const card = document.createElement("div");
     card.className = `lure-card${lure.stock === 0 ? " is-lost" : ""}`;
     const typeInfo = getTypeShort(lure.type);
+    const catchCount = appState.catchLogs.filter((c) => c.lureId === lure.id).length;
+    const catchBadge = catchCount > 0 ? `<span class="catch-badge">釣果 ${catchCount}</span>` : "";
 
     card.innerHTML = `
       <div class="card-top">
@@ -274,6 +295,7 @@ function renderList() {
         <span>${lure.sizeMm}mm / ${lure.weightG}g</span>
         <span>•</span>
         <span>${escapeHtml(lure.genre)}</span>
+        ${catchBadge}
       </div>
     `;
     card.addEventListener("click", () => openModal(lure));
@@ -284,16 +306,27 @@ function renderList() {
 function renderStockForms() {
   const purchaseSelect = document.getElementById("purchase-lure-select");
   const lostSelect = document.getElementById("lost-lure-select");
+  const catchSelect = document.getElementById("catch-lure-select");
   const prevPurchaseVal = purchaseSelect.value;
   const prevLostVal = lostSelect.value;
+  const prevCatchVal = catchSelect.value;
 
   const sortedLures = [...appState.lures].sort((a, b) => a.name.localeCompare(b.name, "ja"));
 
-  purchaseSelect.innerHTML = sortedLures
+  const allOpts = sortedLures
     .map((l) => `<option value="${l.id}">${escapeHtml(l.name)}（現在 ${l.stock}個）</option>`)
     .join("");
+
+  purchaseSelect.innerHTML = allOpts;
   if (prevPurchaseVal && sortedLures.some((l) => l.id === prevPurchaseVal)) {
     purchaseSelect.value = prevPurchaseVal;
+  }
+
+  catchSelect.innerHTML = sortedLures
+    .map((l) => `<option value="${l.id}">${escapeHtml(l.name)}</option>`)
+    .join("");
+  if (prevCatchVal && sortedLures.some((l) => l.id === prevCatchVal)) {
+    catchSelect.value = prevCatchVal;
   }
 
   const inStockLures = sortedLures.filter((l) => l.stock > 0);
@@ -379,6 +412,39 @@ function handleLostSubmit(e) {
   document.getElementById("lost-memo").value = "";
 }
 
+function handleCatchSubmit(e) {
+  e.preventDefault();
+  const lureId = document.getElementById("catch-lure-select").value;
+  const lure = appState.lures.find((l) => l.id === lureId);
+  if (!lure) return;
+
+  const kind = document.getElementById("catch-kind").value;
+  const sizeRaw = document.getElementById("catch-size").value;
+  const fishSizeCm = sizeRaw ? parseFloat(sizeRaw) : null;
+  const datetime = document.getElementById("catch-datetime").value;
+  const place = document.getElementById("catch-place").value.trim();
+  const memo = document.getElementById("catch-memo").value.trim();
+
+  appState.catchLogs.unshift({
+    id: `catch_${Date.now()}`,
+    lureId: lure.id,
+    lureName: lure.name,
+    kind,
+    fishSizeCm,
+    datetime,
+    place,
+    memo,
+  });
+
+  saveState();
+  renderAll();
+  document.getElementById("catch-size").value = "";
+  document.getElementById("catch-place").value = "";
+  document.getElementById("catch-memo").value = "";
+  document.getElementById("catch-datetime").value = getRoundedDateTimeLocalStr();
+  showToast(`${lure.name} の釣果を記録しました`);
+}
+
 function recordLost(lureId, date, memo) {
   const lure = appState.lures.find((l) => l.id === lureId);
   if (!lure || lure.stock <= 0) return;
@@ -412,7 +478,36 @@ function recordLost(lureId, date, memo) {
   showToast(`${lure.name} をロスト登録しました（残 ${lure.stock}個）`);
 }
 
+function formatCatchLine(c) {
+  const kindStr = c.kind ? `[${c.kind}] ` : "";
+  const sizeStr = c.fishSizeCm ? `${c.fishSizeCm}cm ` : "";
+  const dtStr = c.datetime ? c.datetime.replace("T", " ") : "日時未設定";
+  const placeStr = c.place ? ` @ ${escapeHtml(c.place)}` : "";
+  const memoStr = c.memo ? ` ・ ${escapeHtml(c.memo)}` : "";
+  return { kindStr, sizeStr, dtStr, placeStr, memoStr };
+}
+
 function renderHistory() {
+  const catchEl = document.getElementById("catch-history-list");
+  if (appState.catchLogs.length === 0) {
+    catchEl.innerHTML = `<div class="empty-text">釣果記録はまだありません。</div>`;
+  } else {
+    catchEl.innerHTML = appState.catchLogs
+      .map((c) => {
+        const f = formatCatchLine(c);
+        return `
+          <div class="history-item">
+            <div class="history-top">
+              <span>${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}</span>
+              <span class="history-date">${escapeHtml(f.dtStr)}</span>
+            </div>
+            <div class="history-sub">${f.placeStr || "場所未設定"}${f.memoStr}</div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
   const purEl = document.getElementById("purchase-history-list");
   if (appState.purchaseHistory.length === 0) {
     purEl.innerHTML = `<div class="empty-text">導入後の購入履歴はまだありません。</div>`;
@@ -522,6 +617,18 @@ function getBoxCandidateOptionsHtml(box) {
     .join("");
 }
 
+function moveBoxOrder(boxId, delta) {
+  const idx = appState.boxes.findIndex((b) => b.id === boxId);
+  if (idx < 0) return;
+  const targetIdx = idx + delta;
+  if (targetIdx < 0 || targetIdx >= appState.boxes.length) return;
+  const temp = appState.boxes[idx];
+  appState.boxes[idx] = appState.boxes[targetIdx];
+  appState.boxes[targetIdx] = temp;
+  saveState();
+  renderBoxes();
+}
+
 function renderBoxes() {
   const tabsEl = document.getElementById("box-tabs");
   const contentEl = document.getElementById("box-content");
@@ -550,7 +657,8 @@ function renderBoxes() {
     });
   });
 
-  const box = appState.boxes.find((b) => b.id === activeBoxId);
+  const boxIdx = appState.boxes.findIndex((b) => b.id === activeBoxId);
+  const box = appState.boxes[boxIdx];
   const usedSlots = getBoxUsedSlots(box);
   const fillPct = Math.min(100, Math.round((usedSlots / box.maxSlots) * 100));
 
@@ -644,6 +752,8 @@ function renderBoxes() {
       <div class="box-header-row">
         <h2 class="box-title">${escapeHtml(box.name)}</h2>
         <div class="box-actions-inline">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-move-box-left" ${boxIdx === 0 ? "disabled" : ""} aria-label="左へ移動">◀</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-move-box-right" ${boxIdx === appState.boxes.length - 1 ? "disabled" : ""} aria-label="右へ移動">▶</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-box">編集</button>
           <button type="button" class="btn btn-danger btn-sm" id="btn-delete-box">削除</button>
         </div>
@@ -701,6 +811,8 @@ function renderBoxes() {
     </div>
   `;
 
+  document.getElementById("btn-move-box-left").addEventListener("click", () => moveBoxOrder(box.id, -1));
+  document.getElementById("btn-move-box-right").addEventListener("click", () => moveBoxOrder(box.id, 1));
   document.getElementById("btn-edit-box").addEventListener("click", () => openBoxModal(box));
   document.getElementById("btn-delete-box").addEventListener("click", () => deleteBox(box));
 
@@ -833,7 +945,7 @@ function deleteBox(box) {
   showToast(`${box.name} を削除しました`);
 }
 
-/* ===== 詳細モーダル（一覧からの直接投入対応） ===== */
+/* ===== 詳細モーダル ===== */
 function openModal(lure) {
   const assignedBox = appState.boxes.find((b) => (b.items || []).some((i) => i.lureId === lure.id));
   const boxText = assignedBox ? assignedBox.name : "未編成";
@@ -876,6 +988,21 @@ function openModal(lure) {
     `;
   }
 
+  const lureCatches = appState.catchLogs.filter((c) => c.lureId === lure.id).slice(0, 5);
+  const catchLogsHtml = lureCatches.length
+    ? `
+      <div class="modal-catch-logs">
+        <h4>このルアーの釣果（直近${lureCatches.length}件）</h4>
+        ${lureCatches
+          .map((c) => {
+            const f = formatCatchLine(c);
+            return `<div class="modal-catch-row">${escapeHtml(f.dtStr)} ${escapeHtml(f.kindStr)}${escapeHtml(f.sizeStr)}${f.placeStr}</div>`;
+          })
+          .join("")}
+      </div>
+    `
+    : "";
+
   document.getElementById("modal-title").textContent = lure.name;
   document.getElementById("modal-body").innerHTML = `
     <div class="spec-grid">
@@ -889,10 +1016,12 @@ function openModal(lure) {
       <div class="spec-item"><div class="spec-label">リングサイズ</div><div class="spec-value">${escapeHtml(lure.ringSize)}</div></div>
     </div>
     <div class="memo-box">${escapeHtml(lure.memo || "メモなし")}</div>
+    ${catchLogsHtml}
     ${boxAssignHtml}
     <div class="modal-actions">
-      <button type="button" class="btn btn-primary" id="modal-btn-buy">＋ 購入登録</button>
-      <button type="button" class="btn btn-danger" id="modal-btn-lost" ${lure.stock <= 0 ? "disabled" : ""}>－ ロスト(-1)</button>
+      <button type="button" class="btn btn-catch" id="modal-btn-catch">🎣 釣果記録</button>
+      <button type="button" class="btn btn-primary" id="modal-btn-buy">＋ 購入</button>
+      <button type="button" class="btn btn-danger" id="modal-btn-lost" ${lure.stock <= 0 ? "disabled" : ""}>－ ロスト</button>
     </div>
   `;
 
@@ -912,6 +1041,13 @@ function openModal(lure) {
       }
     });
   }
+
+  document.getElementById("modal-btn-catch").addEventListener("click", () => {
+    closeModal();
+    switchTab("stock");
+    switchSubTab("catch");
+    document.getElementById("catch-lure-select").value = lure.id;
+  });
 
   document.getElementById("modal-btn-buy").addEventListener("click", () => {
     closeModal();
@@ -975,6 +1111,7 @@ function handleImportJson(e) {
         lures: parsed.lures,
         purchaseHistory: Array.isArray(parsed.purchaseHistory) ? parsed.purchaseHistory : [],
         lostHistory: Array.isArray(parsed.lostHistory) ? parsed.lostHistory : [],
+        catchLogs: Array.isArray(parsed.catchLogs) ? parsed.catchLogs : [],
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
       };
       if (appState.boxes.length > 0) activeBoxId = appState.boxes[0].id;
@@ -993,6 +1130,7 @@ async function resetData() {
   localStorage.removeItem(STORAGE_KEY);
   const res = await fetch("./data/initial_lures.json");
   appState = await res.json();
+  appState.catchLogs = [];
   saveState();
   if (appState.boxes.length > 0) activeBoxId = appState.boxes[0].id;
   renderAll();

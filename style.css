@@ -239,6 +239,15 @@ body {
 .type-tag.s { color: var(--type-s); }
 .type-tag.sp { color: var(--type-sp); }
 
+.catch-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--accent);
+}
+
 /* Sub-tabs & Forms */
 .sub-tabs {
   display: flex;
@@ -311,6 +320,7 @@ body {
 
 .form-group {
   margin-bottom: 12px;
+  min-width: 0;
 }
 
 .form-group label {
@@ -326,7 +336,9 @@ body {
 
 .form-group input,
 .form-group select {
+  display: block;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   height: 42px;
   padding: 0 10px;
@@ -335,17 +347,24 @@ body {
   background: var(--bg);
   color: var(--text);
   font-size: 15px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.form-group input[type="date"],
+.form-group input[type="datetime-local"] {
+  line-height: 42px;
 }
 
 .form-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 
 .form-row-3 {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -377,6 +396,11 @@ body {
 
 .btn-primary {
   background: var(--accent-dark);
+  color: #fff;
+}
+
+.btn-catch {
+  background: #0d9488;
   color: #fff;
 }
 
@@ -506,7 +530,8 @@ body {
 
 .box-actions-inline {
   display: flex;
-  gap: 6px;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .box-meta-line {
@@ -680,7 +705,7 @@ body {
 
 .box-filter-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   margin-bottom: 8px;
 }
@@ -868,10 +893,38 @@ body {
   margin-bottom: 6px;
 }
 
+.modal-catch-logs {
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+
+.modal-catch-logs h4 {
+  font-size: 12px;
+  color: var(--accent);
+  margin: 0 0 6px;
+}
+
+.modal-catch-row {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-catch-row:last-child {
+  border-bottom: none;
+}
+
 .modal-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: 8px;
+}
+
+.modal-actions .btn {
+  font-size: 13px;
 }
 
 .toast {
