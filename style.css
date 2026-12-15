@@ -942,3 +942,10 @@ body {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
   white-space: nowrap;
 }
+
+.modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}

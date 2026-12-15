@@ -258,6 +258,7 @@
         </p>
         <div class="settings-actions">
           <button id="btn-export-json" class="btn btn-primary">JSONバックアップをダウンロード</button>
+          <button id="btn-export-csv" class="btn btn-catch">ルアー一覧をCSVで出力（AI確認用）</button>
           <button id="btn-import-json" class="btn btn-secondary">JSONファイルから復元する</button>
           <input type="file" id="import-file-input" accept=".json,application/json" class="hidden" />
           <button id="btn-reset-data" class="btn btn-danger">初期データにリセット</button>
@@ -327,6 +328,71 @@
           </div>
         </div>
         <button type="submit" class="btn btn-primary btn-full">保存する</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ルアー情報編集モーダル -->
+  <div id="edit-lure-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="edit-lure-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>ルアー情報を編集</h2>
+        <button id="edit-lure-close" class="modal-close" aria-label="閉じる">✕</button>
+      </div>
+      <form id="edit-lure-form">
+        <input type="hidden" id="edit-lure-id" />
+        <div class="form-group">
+          <label for="edit-lure-name">ルアー名 <span class="req">*</span></label>
+          <input type="text" id="edit-lure-name" required />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="edit-lure-maker">メーカー <span class="req">*</span></label>
+            <input type="text" id="edit-lure-maker" required />
+          </div>
+          <div class="form-group">
+            <label for="edit-lure-genre">ジャンル <span class="req">*</span></label>
+            <select id="edit-lure-genre" required></select>
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="edit-lure-type">タイプ</label>
+            <select id="edit-lure-type">
+              <option value="フローティング">F</option>
+              <option value="シンキング">S</option>
+              <option value="サスペンド">SP</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit-lure-size">サイズ(mm)</label>
+            <input type="number" step="0.1" id="edit-lure-size" />
+          </div>
+          <div class="form-group">
+            <label for="edit-lure-weight">重量(g)</label>
+            <input type="number" step="0.1" id="edit-lure-weight" />
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="edit-lure-range">レンジ</label>
+            <input type="text" id="edit-lure-range" />
+          </div>
+          <div class="form-group">
+            <label for="edit-lure-hook">フック</label>
+            <input type="text" id="edit-lure-hook" />
+          </div>
+          <div class="form-group">
+            <label for="edit-lure-ring">リング</label>
+            <input type="text" id="edit-lure-ring" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="edit-lure-memo">メモ</label>
+          <input type="text" id="edit-lure-memo" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">変更を保存する</button>
       </form>
     </div>
   </div>

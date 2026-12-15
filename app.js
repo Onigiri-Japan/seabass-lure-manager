@@ -25,6 +25,27 @@ async function initApp() {
     const res = await fetch("./data/initial_lures.json");
     appState = await res.json();
     saveState();
+  } else {
+    try {
+      const res = await fetch("./data/initial_lures.json", { cache: "no-store" });
+      if (res.ok) {
+        const master = await res.json();
+        if ((master.version || 1) > (appState.version || 1)) {
+          const masterMap = new Map(master.lures.map((m) => [m.id, m]));
+          appState.lures.forEach((l) => {
+            const m = masterMap.get(l.id);
+            if (m && !l.userEdited) {
+              l.genre = m.genre;
+            }
+          });
+          appState.version = master.version;
+          saveState();
+          setTimeout(() => showToast("ジャンル分類を最新版(10種)へ自動更新しました"), 400);
+        }
+      }
+    } catch (e) {
+      // オフライン時は既存データのまま起動
+    }
   }
 
   appState.purchaseHistory = appState.purchaseHistory || [];
@@ -149,6 +170,10 @@ function bindEvents() {
   document.getElementById("modal-close").addEventListener("click", closeModal);
 
   document.getElementById("btn-export-json").addEventListener("click", exportJson);
+  document.getElementById("btn-export-csv").addEventListener("click", exportCsv);
+  document.getElementById("edit-lure-form").addEventListener("submit", handleEditLureSubmit);
+  document.getElementById("edit-lure-backdrop").addEventListener("click", closeEditLureModal);
+  document.getElementById("edit-lure-close").addEventListener("click", closeEditLureModal);
   document.getElementById("btn-import-json").addEventListener("click", () => {
     document.getElementById("import-file-input").click();
   });
@@ -1005,6 +1030,9 @@ function openModal(lure) {
 
   document.getElementById("modal-title").textContent = lure.name;
   document.getElementById("modal-body").innerHTML = `
+    <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+      <button type="button" class="btn btn-secondary btn-sm" id="modal-btn-edit-spec">✏️ スペックを編集</button>
+    </div>
     <div class="spec-grid">
       <div class="spec-item"><div class="spec-label">メーカー</div><div class="spec-value">${escapeHtml(lure.maker)}</div></div>
       <div class="spec-item"><div class="spec-label">所持数 / 編成先</div><div class="spec-value">${lure.stock} 個 (${escapeHtml(boxText)})</div></div>
@@ -1041,6 +1069,11 @@ function openModal(lure) {
       }
     });
   }
+
+  document.getElementById("modal-btn-edit-spec").addEventListener("click", () => {
+    closeModal();
+    openEditLureModal(lure);
+  });
 
   document.getElementById("modal-btn-catch").addEventListener("click", () => {
     closeModal();
@@ -1147,3 +1180,116 @@ function escapeHtml(str) {
 }
 
 initApp();
+
+const STANDARD_GENRES = [
+  "ミノー",
+  "シャローランナー",
+  "ウェイクベイト",
+  "シンキングペンシル",
+  "ファットシンペン",
+  "トップウォーター",
+  "バイブレーション",
+  "メタルバイブレーション",
+  "スピンテール",
+  "ワーム",
+];
+
+function openEditLureModal(lure) {
+  document.getElementById("edit-lure-id").value = lure.id;
+  document.getElementById("edit-lure-name").value = lure.name || "";
+  document.getElementById("edit-lure-maker").value = lure.maker || "";
+
+  const genres = [...new Set([...STANDARD_GENRES, ...getAllGenres()])];
+  const genreSel = document.getElementById("edit-lure-genre");
+  genreSel.innerHTML = genres
+    .map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`)
+    .join("");
+  genreSel.value = lure.genre || STANDARD_GENRES[0];
+
+  document.getElementById("edit-lure-type").value = lure.type || "フローティング";
+  document.getElementById("edit-lure-size").value = lure.sizeMm ?? "";
+  document.getElementById("edit-lure-weight").value = lure.weightG ?? "";
+  document.getElementById("edit-lure-range").value = lure.range || "";
+  document.getElementById("edit-lure-hook").value = lure.hookSize || "";
+  document.getElementById("edit-lure-ring").value = lure.ringSize || "";
+  document.getElementById("edit-lure-memo").value = lure.memo || "";
+
+  document.getElementById("edit-lure-modal").classList.remove("hidden");
+}
+
+function closeEditLureModal() {
+  document.getElementById("edit-lure-modal").classList.add("hidden");
+}
+
+function handleEditLureSubmit(e) {
+  e.preventDefault();
+  const id = document.getElementById("edit-lure-id").value;
+  const lure = appState.lures.find((l) => l.id === id);
+  if (!lure) return;
+
+  lure.name = document.getElementById("edit-lure-name").value.trim() || lure.name;
+  lure.maker = document.getElementById("edit-lure-maker").value.trim() || lure.maker;
+  lure.genre = document.getElementById("edit-lure-genre").value;
+  lure.type = document.getElementById("edit-lure-type").value;
+  lure.sizeMm = parseFloat(document.getElementById("edit-lure-size").value) || 0;
+  lure.weightG = parseFloat(document.getElementById("edit-lure-weight").value) || 0;
+  lure.range = document.getElementById("edit-lure-range").value.trim() || "-";
+  lure.hookSize = document.getElementById("edit-lure-hook").value.trim() || "-";
+  lure.ringSize = document.getElementById("edit-lure-ring").value.trim() || "-";
+  lure.memo = document.getElementById("edit-lure-memo").value.trim();
+  lure.userEdited = true;
+
+  saveState();
+  closeEditLureModal();
+  renderAll();
+  showToast(`${lure.name} の情報を更新しました`);
+}
+
+function csvCell(val) {
+  const s = String(val ?? "");
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function exportCsv() {
+  const headers = [
+    "ID",
+    "ルアー名",
+    "メーカー",
+    "ジャンル",
+    "タイプ",
+    "サイズ(mm)",
+    "重量(g)",
+    "フックサイズ",
+    "リングサイズ",
+    "推定レンジ",
+    "所持数",
+    "メモ",
+  ];
+  const rows = appState.lures.map((l) => [
+    l.id,
+    l.name,
+    l.maker,
+    l.genre,
+    l.type,
+    l.sizeMm,
+    l.weightG,
+    l.hookSize,
+    l.ringSize,
+    l.range,
+    l.stock,
+    l.memo,
+  ]);
+
+  const csvContent =
+    "﻿" +
+    [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `seabass-lures-list-${getTodayStr()}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("CSVを出力しました");
+}
