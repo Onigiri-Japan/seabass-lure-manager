@@ -1,12 +1,100 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LureMgr" />
   <title>Seabass Lure Manager</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <h1>Seabass Lure Manager</h1>
-  <p>iPhone Safariでの表示テスト成功！</p>
+  <header class="app-header">
+    <div class="header-top">
+      <h1>Seabass Lure Manager</h1>
+      <span id="summary-badge" class="summary-badge">読込中...</span>
+    </div>
+    <div class="search-row">
+      <input
+        type="search"
+        id="search-input"
+        placeholder="ルアー名・メーカー・ジャンルで検索"
+        autocomplete="off"
+      />
+    </div>
+    <div class="filter-row">
+      <div class="chip-group" id="type-filters">
+        <button class="chip active" data-type="ALL">すべて</button>
+        <button class="chip" data-type="フローティング">F</button>
+        <button class="chip" data-type="シンキング">S</button>
+        <button class="chip" data-type="サスペンド">SP</button>
+      </div>
+      <label class="toggle-lost">
+        <input type="checkbox" id="show-lost-toggle" checked />
+        <span>ロスト(0)表示</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <section id="view-list" class="view active">
+      <div id="lure-count-bar" class="count-bar"></div>
+      <div id="lure-list" class="lure-list"></div>
+    </section>
+
+    <section id="view-placeholder" class="view">
+      <div class="placeholder-card">
+        <h2 id="placeholder-title">準備中</h2>
+        <p id="placeholder-desc">次のフェーズで実装予定です。</p>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view">
+      <div class="settings-card">
+        <h2>データ管理（バックアップ）</h2>
+        <p class="settings-note">
+          データはこのiPhone（ブラウザ内のLocalStorage）に保存されています。
+          機種変更やアプリ更新に備え、JSON形式でバックアップできます。
+        </p>
+        <div class="settings-actions">
+          <button id="btn-export-json" class="btn btn-primary">JSONをダウンロード</button>
+          <button id="btn-reset-data" class="btn btn-danger">初期データにリセット</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="list">
+      <span class="nav-icon">🐟</span>
+      <span class="nav-label">一覧</span>
+    </button>
+    <button class="nav-btn" data-tab="stock">
+      <span class="nav-icon">📦</span>
+      <span class="nav-label">購入/ロスト</span>
+    </button>
+    <button class="nav-btn" data-tab="boxes">
+      <span class="nav-icon">🧰</span>
+      <span class="nav-label">ボックス</span>
+    </button>
+    <button class="nav-btn" data-tab="settings">
+      <span class="nav-icon">⚙️</span>
+      <span class="nav-label">設定</span>
+    </button>
+  </nav>
+
+  <div id="detail-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-title"></h2>
+        <button id="modal-close" class="modal-close" aria-label="閉じる">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>
