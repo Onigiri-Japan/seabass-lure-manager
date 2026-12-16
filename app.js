@@ -1479,8 +1479,7 @@ function handleImportJson(e) {
       const parsed = JSON.parse(reader.result);
       if (parsed && parsed.ownedLures && typeof parsed.ownedLures === "object") {
         // 新形式 v2
-        if (!confirm("個人データバックアップを復元しますか？
-現在のデータは上書きされます。")) return;
+        if (!confirm("個人データバックアップを復元しますか？\n現在のデータは上書きされます。")) return;
         userData = {
           dataVersion: parsed.dataVersion || 2,
           ownedLures: parsed.ownedLures,
