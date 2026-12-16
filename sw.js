@@ -1,4 +1,4 @@
-const CACHE_NAME = "seabass-lure-mgr-v8";
+const CACHE_NAME = "seabass-lure-mgr-v9";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,7 +6,7 @@ const ASSETS = [
   "./app.js",
   "./manifest.json",
   "./icon.svg",
-  "./data/initial_lures.json"
+  "./data/lure_catalog.json"
 ];
 
 self.addEventListener("install", (event) => {

@@ -949,3 +949,59 @@ body {
   gap: 8px;
   flex-shrink: 0;
 }
+
+.list-mode-tabs {
+  display: flex;
+  gap: 6px;
+  background: var(--surface);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+.list-mode-btn {
+  flex: 1;
+  height: 32px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.list-mode-btn.active {
+  background: var(--accent-dark);
+  color: #fff;
+}
+
+.pick-btn {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pick-btn.owned {
+  border-color: var(--success);
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--success);
+}
+
+.empty-guide {
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  padding: 20px 14px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}

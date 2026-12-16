@@ -1,6 +1,24 @@
-const STORAGE_KEY = "seabass_lure_manager_v1";
+const USER_STORAGE_KEY = "seabass_lure_manager_v2";
+const LEGACY_STORAGE_KEY = "seabass_lure_manager_v1";
+const CATALOG_CACHE_KEY = "seabass_lure_catalog_cache_v1";
 
-let appState = null;
+const STANDARD_GENRES = [
+  "ミノー",
+  "シャローランナー",
+  "ウェイクベイト",
+  "シンキングペンシル",
+  "ファットシンペン",
+  "トップウォーター",
+  "バイブレーション",
+  "メタルバイブレーション",
+  "スピンテール",
+  "ワーム",
+];
+
+let catalogData = { catalogVersion: 1, lures: [] };
+let userData = null;
+
+let listMode = "mine"; // "mine" | "catalog"
 let currentTypeFilter = "ALL";
 let currentGenreFilter = "ALL";
 let currentSort = "default";
@@ -11,56 +29,182 @@ let activeBoxId = null;
 let boxAddGenreFilter = "ALL";
 let boxAddSearchQuery = "";
 
-async function initApp() {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved) {
-    try {
-      appState = JSON.parse(saved);
-    } catch (e) {
-      appState = null;
-    }
-  }
+function createDefaultUserData() {
+  return {
+    dataVersion: 2,
+    ownedLures: {}, // { [lureId]: { stock: number, personalMemo?: string, override?: {...} } }
+    customLures: [], // カタログに未掲載の個人登録ルアー
+    purchaseHistory: [],
+    lostHistory: [],
+    catchLogs: [],
+    boxes: [
+      { id: "box_180v", name: "メイホウ180V", maxSlots: 7, maxSizeMm: 170, items: [] },
+      { id: "box_140", name: "メイホウ140", maxSlots: 10, maxSizeMm: 125, items: [] },
+      { id: "box_120", name: "メイホウ120", maxSlots: 12, maxSizeMm: 110, items: [] },
+    ],
+  };
+}
 
-  if (!appState || !Array.isArray(appState.lures)) {
-    const res = await fetch("./data/initial_lures.json");
-    appState = await res.json();
-    saveState();
-  } else {
-    try {
-      const res = await fetch("./data/initial_lures.json", { cache: "no-store" });
-      if (res.ok) {
-        const master = await res.json();
-        if ((master.version || 1) > (appState.version || 1)) {
-          const masterMap = new Map(master.lures.map((m) => [m.id, m]));
-          appState.lures.forEach((l) => {
-            const m = masterMap.get(l.id);
-            if (m && !l.userEdited) {
-              l.genre = m.genre;
-            }
-          });
-          appState.version = master.version;
-          saveState();
-          setTimeout(() => showToast("ジャンル分類を最新版(10種)へ自動更新しました"), 400);
-        }
+function migrateLegacyV1ToV2(v1) {
+  const migrated = createDefaultUserData();
+  const catalogIds = new Set(catalogData.lures.map((c) => c.id));
+  const catalogMap = new Map(catalogData.lures.map((c) => [c.id, c]));
+
+  (v1.lures || []).forEach((l) => {
+    if (catalogIds.has(l.id)) {
+      const cat = catalogMap.get(l.id);
+      const entry = { stock: Number(l.stock) || 0 };
+      if (l.memo && l.memo !== cat.specMemo) {
+        entry.personalMemo = l.memo;
       }
+      if (l.userEdited) {
+        entry.override = {
+          name: l.name,
+          maker: l.maker,
+          genre: l.genre,
+          type: l.type,
+          sizeMm: l.sizeMm,
+          weightG: l.weightG,
+          hookSize: l.hookSize,
+          ringSize: l.ringSize,
+          range: l.range,
+        };
+      }
+      // 所持中、または個人編集・履歴があるもの、または初期からマイリストにいたものを保持
+      migrated.ownedLures[l.id] = entry;
+    } else {
+      // カタログ外の個人新規ルアー
+      migrated.customLures.push({
+        id: l.id,
+        name: l.name,
+        maker: l.maker,
+        genre: l.genre,
+        type: l.type,
+        sizeMm: l.sizeMm,
+        weightG: l.weightG,
+        hookSize: l.hookSize,
+        ringSize: l.ringSize,
+        range: l.range,
+        specMemo: l.memo || "",
+      });
+      migrated.ownedLures[l.id] = { stock: Number(l.stock) || 0 };
+    }
+  });
+
+  migrated.purchaseHistory = Array.isArray(v1.purchaseHistory) ? v1.purchaseHistory : [];
+  migrated.lostHistory = Array.isArray(v1.lostHistory) ? v1.lostHistory : [];
+  migrated.catchLogs = Array.isArray(v1.catchLogs) ? v1.catchLogs : [];
+  if (Array.isArray(v1.boxes) && v1.boxes.length > 0) {
+    migrated.boxes = v1.boxes;
+  }
+  return migrated;
+}
+
+async function loadCatalog() {
+  try {
+    const res = await fetch("./data/lure_catalog.json", { cache: "no-store" });
+    if (res.ok) {
+      catalogData = await res.json();
+      localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogData));
+      return;
+    }
+  } catch (e) {
+    // オフライン時はキャッシュを利用
+  }
+  const cached = localStorage.getItem(CATALOG_CACHE_KEY);
+  if (cached) {
+    try {
+      catalogData = JSON.parse(cached);
+    } catch (e) {}
+  }
+}
+
+async function initApp() {
+  await loadCatalog();
+
+  const savedV2 = localStorage.getItem(USER_STORAGE_KEY);
+  if (savedV2) {
+    try {
+      userData = JSON.parse(savedV2);
     } catch (e) {
-      // オフライン時は既存データのまま起動
+      userData = null;
     }
   }
 
-  appState.purchaseHistory = appState.purchaseHistory || [];
-  appState.lostHistory = appState.lostHistory || [];
-  appState.catchLogs = appState.catchLogs || [];
-  appState.boxes = appState.boxes || [];
+  if (!userData) {
+    const legacyV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyV1) {
+      try {
+        const parsedV1 = JSON.parse(legacyV1);
+        userData = migrateLegacyV1ToV2(parsedV1);
+        saveUserData();
+        setTimeout(() => showToast("既存データを新形式（カタログ分離）へ自動移行しました"), 400);
+      } catch (e) {
+        userData = createDefaultUserData();
+        saveUserData();
+      }
+    } else {
+      // 新規ユーザー（友人など）：所持0個からスタート
+      userData = createDefaultUserData();
+      saveUserData();
+    }
+  }
 
-  if (appState.boxes.length > 0) {
-    activeBoxId = appState.boxes[0].id;
+  userData.ownedLures = userData.ownedLures || {};
+  userData.customLures = userData.customLures || [];
+  userData.purchaseHistory = userData.purchaseHistory || [];
+  userData.lostHistory = userData.lostHistory || [];
+  userData.catchLogs = userData.catchLogs || [];
+  userData.boxes = userData.boxes || [];
+
+  if (userData.boxes.length > 0) {
+    activeBoxId = userData.boxes[0].id;
+  }
+
+  const catStatus = document.getElementById("catalog-status-text");
+  if (catStatus) {
+    catStatus.textContent = `共通カタログ：${catalogData.lures.length}種（Ver.${catalogData.catalogVersion || 1}） / 個人カスタム：${userData.customLures.length}種`;
   }
 
   setDefaultDates();
   bindEvents();
   registerServiceWorker();
   renderAll();
+}
+
+function saveUserData() {
+  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(userData));
+}
+
+/* カタログ + 個人データを統合したリストを返す */
+function getMergedLures() {
+  const allBase = [...catalogData.lures, ...userData.customLures];
+  return allBase.map((base) => {
+    const owned = userData.ownedLures[base.id];
+    const override = owned && owned.override ? owned.override : {};
+    return {
+      id: base.id,
+      name: override.name ?? base.name,
+      maker: override.maker ?? base.maker,
+      genre: override.genre ?? base.genre,
+      type: override.type ?? base.type,
+      sizeMm: override.sizeMm ?? base.sizeMm,
+      weightG: override.weightG ?? base.weightG,
+      hookSize: override.hookSize ?? base.hookSize,
+      ringSize: override.ringSize ?? base.ringSize,
+      range: override.range ?? base.range,
+      specMemo: base.specMemo || "",
+      personalMemo: owned && owned.personalMemo !== undefined ? owned.personalMemo : "",
+      memo: (owned && owned.personalMemo !== undefined ? owned.personalMemo : base.specMemo) || "",
+      stock: owned ? Number(owned.stock) || 0 : 0,
+      inMyList: Boolean(owned),
+      isCustom: !catalogData.lures.some((c) => c.id === base.id),
+    };
+  });
+}
+
+function findMergedLure(lureId) {
+  return getMergedLures().find((l) => l.id === lureId);
 }
 
 function registerServiceWorker() {
@@ -83,10 +227,6 @@ function registerServiceWorker() {
   }
 }
 
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-}
-
 function getTodayStr() {
   const d = new Date();
   const y = d.getFullYear();
@@ -97,8 +237,7 @@ function getTodayStr() {
 
 function getRoundedDateTimeLocalStr() {
   const d = new Date();
-  const mins = d.getMinutes();
-  const roundedMins = mins < 30 ? 0 : 30;
+  const roundedMins = d.getMinutes() < 30 ? 0 : 30;
   d.setMinutes(roundedMins, 0, 0);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -116,6 +255,17 @@ function setDefaultDates() {
 }
 
 function bindEvents() {
+  document.querySelectorAll(".list-mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      listMode = btn.dataset.listmode;
+      document.querySelectorAll(".list-mode-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.listmode === listMode);
+      });
+      document.getElementById("lost-toggle-wrap").classList.toggle("hidden", listMode !== "mine");
+      renderList();
+    });
+  });
+
   document.getElementById("search-input").addEventListener("input", (e) => {
     searchQuery = e.target.value.trim().toLowerCase();
     renderList();
@@ -169,11 +319,12 @@ function bindEvents() {
   document.getElementById("modal-backdrop").addEventListener("click", closeModal);
   document.getElementById("modal-close").addEventListener("click", closeModal);
 
-  document.getElementById("btn-export-json").addEventListener("click", exportJson);
-  document.getElementById("btn-export-csv").addEventListener("click", exportCsv);
   document.getElementById("edit-lure-form").addEventListener("submit", handleEditLureSubmit);
   document.getElementById("edit-lure-backdrop").addEventListener("click", closeEditLureModal);
   document.getElementById("edit-lure-close").addEventListener("click", closeEditLureModal);
+
+  document.getElementById("btn-export-json").addEventListener("click", exportJson);
+  document.getElementById("btn-export-csv").addEventListener("click", exportCsv);
   document.getElementById("btn-import-json").addEventListener("click", () => {
     document.getElementById("import-file-input").click();
   });
@@ -232,6 +383,7 @@ function setPurchaseMode(mode) {
 function renderAll() {
   renderSummaryBadge();
   renderGenreOptions();
+  renderNewLureGenreSelect();
   renderList();
   renderStockForms();
   renderHistory();
@@ -239,13 +391,15 @@ function renderAll() {
 }
 
 function renderSummaryBadge() {
-  const totalModels = appState.lures.length;
-  const totalStock = appState.lures.reduce((sum, l) => sum + l.stock, 0);
-  document.getElementById("summary-badge").textContent = `${totalModels}種 / ${totalStock}個`;
+  const merged = getMergedLures();
+  const ownedModels = merged.filter((l) => l.stock > 0).length;
+  const totalStock = merged.reduce((sum, l) => sum + l.stock, 0);
+  document.getElementById("summary-badge").textContent = `所持 ${ownedModels}種 / ${totalStock}個`;
 }
 
 function getAllGenres() {
-  return [...new Set(appState.lures.map((l) => l.genre))].sort((a, b) => a.localeCompare(b, "ja"));
+  const merged = getMergedLures();
+  return [...new Set([...STANDARD_GENRES, ...merged.map((l) => l.genre)])].filter(Boolean);
 }
 
 function renderGenreOptions() {
@@ -261,6 +415,12 @@ function renderGenreOptions() {
   }
 }
 
+function renderNewLureGenreSelect() {
+  const sel = document.getElementById("new-lure-genre");
+  if (!sel) return;
+  sel.innerHTML = STANDARD_GENRES.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
+}
+
 function getTypeShort(typeStr) {
   if (typeStr === "フローティング") return { label: "F", cls: "f" };
   if (typeStr === "シンキング") return { label: "S", cls: "s" };
@@ -268,11 +428,28 @@ function getTypeShort(typeStr) {
   return { label: typeStr, cls: "" };
 }
 
+function pickCatalogLure(lureId) {
+  const lure = findMergedLure(lureId);
+  if (!lure) return;
+  if (!userData.ownedLures[lureId]) {
+    userData.ownedLures[lureId] = { stock: 1 };
+  } else {
+    userData.ownedLures[lureId].stock = (Number(userData.ownedLures[lureId].stock) || 0) + 1;
+  }
+  saveUserData();
+  renderAll();
+  showToast(`${lure.name} をマイリストに追加（所持 ${userData.ownedLures[lureId].stock}個）`);
+}
+
 function renderList() {
   renderSummaryBadge();
 
-  let filtered = appState.lures.filter((lure) => {
-    if (!showLost && lure.stock === 0) return false;
+  const allLures = getMergedLures();
+  let filtered = allLures.filter((lure) => {
+    if (listMode === "mine") {
+      if (!lure.inMyList) return false;
+      if (!showLost && lure.stock === 0) return false;
+    }
     if (currentTypeFilter !== "ALL" && lure.type !== currentTypeFilter) return false;
     if (currentGenreFilter !== "ALL" && lure.genre !== currentGenreFilter) return false;
     if (searchQuery) {
@@ -294,24 +471,51 @@ function renderList() {
     filtered = [...filtered].sort((a, b) => b.stock - a.stock);
   }
 
-  document.getElementById("lure-count-bar").textContent = `${filtered.length} 件表示中`;
+  document.getElementById("lure-count-bar").textContent =
+    listMode === "mine"
+      ? `マイリスト：${filtered.length} 件表示中`
+      : `共通カタログ：${filtered.length} 件表示中（タップで所持追加）`;
 
   const listEl = document.getElementById("lure-list");
   listEl.innerHTML = "";
 
+  if (filtered.length === 0 && listMode === "mine") {
+    listEl.innerHTML = `
+      <div class="empty-guide">
+        マイリストにまだルアーがありません。<br>
+        上の「<strong>カタログから追加</strong>」から持っているルアーを登録しましょう！
+      </div>
+    `;
+    return;
+  }
+
   filtered.forEach((lure) => {
     const card = document.createElement("div");
-    card.className = `lure-card${lure.stock === 0 ? " is-lost" : ""}`;
+    const isLostInMine = listMode === "mine" && lure.stock === 0;
+    card.className = `lure-card${isLostInMine ? " is-lost" : ""}`;
     const typeInfo = getTypeShort(lure.type);
-    const catchCount = appState.catchLogs.filter((c) => c.lureId === lure.id).length;
+    const catchCount = userData.catchLogs.filter((c) => c.lureId === lure.id).length;
     const catchBadge = catchCount > 0 ? `<span class="catch-badge">釣果 ${catchCount}</span>` : "";
+
+    let rightActionHtml = "";
+    if (listMode === "mine") {
+      rightActionHtml = `
+        <div class="stock-pill${lure.stock === 0 ? " zero" : ""}">
+          ${lure.stock === 0 ? "ロスト(0)" : `所持 ${lure.stock}`}
+        </div>
+      `;
+    } else {
+      rightActionHtml = `
+        <button type="button" class="pick-btn${lure.stock > 0 ? " owned" : ""}" data-pick-id="${lure.id}">
+          ${lure.stock > 0 ? `所持 ${lure.stock} (＋1)` : "＋ 所持に追加"}
+        </button>
+      `;
+    }
 
     card.innerHTML = `
       <div class="card-top">
         <div class="lure-name">${escapeHtml(lure.name)}</div>
-        <div class="stock-pill${lure.stock === 0 ? " zero" : ""}">
-          ${lure.stock === 0 ? "ロスト(0)" : `所持 ${lure.stock}`}
-        </div>
+        ${rightActionHtml}
       </div>
       <div class="card-meta">
         <span class="type-tag ${typeInfo.cls}">${typeInfo.label}</span>
@@ -323,7 +527,16 @@ function renderList() {
         ${catchBadge}
       </div>
     `;
-    card.addEventListener("click", () => openModal(lure));
+
+    card.addEventListener("click", (e) => {
+      const pickBtn = e.target.closest("[data-pick-id]");
+      if (pickBtn) {
+        e.stopPropagation();
+        pickCatalogLure(pickBtn.dataset.pickId);
+        return;
+      }
+      openModal(lure);
+    });
     listEl.appendChild(card);
   });
 }
@@ -336,25 +549,26 @@ function renderStockForms() {
   const prevLostVal = lostSelect.value;
   const prevCatchVal = catchSelect.value;
 
-  const sortedLures = [...appState.lures].sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  const merged = getMergedLures().sort((a, b) => a.name.localeCompare(b.name, "ja"));
 
-  const allOpts = sortedLures
-    .map((l) => `<option value="${l.id}">${escapeHtml(l.name)}（現在 ${l.stock}個）</option>`)
+  purchaseSelect.innerHTML = merged
+    .map((l) => `<option value="${l.id}">${escapeHtml(l.name)}（所持 ${l.stock}個）</option>`)
     .join("");
-
-  purchaseSelect.innerHTML = allOpts;
-  if (prevPurchaseVal && sortedLures.some((l) => l.id === prevPurchaseVal)) {
+  if (prevPurchaseVal && merged.some((l) => l.id === prevPurchaseVal)) {
     purchaseSelect.value = prevPurchaseVal;
   }
 
-  catchSelect.innerHTML = sortedLures
+  // 釣果記録はマイリスト優先、なければ全カタログ
+  const catchCandidates = merged.filter((l) => l.inMyList);
+  const catchList = catchCandidates.length > 0 ? catchCandidates : merged;
+  catchSelect.innerHTML = catchList
     .map((l) => `<option value="${l.id}">${escapeHtml(l.name)}</option>`)
     .join("");
-  if (prevCatchVal && sortedLures.some((l) => l.id === prevCatchVal)) {
+  if (prevCatchVal && catchList.some((l) => l.id === prevCatchVal)) {
     catchSelect.value = prevCatchVal;
   }
 
-  const inStockLures = sortedLures.filter((l) => l.stock > 0);
+  const inStockLures = merged.filter((l) => l.stock > 0);
   if (inStockLures.length === 0) {
     lostSelect.innerHTML = `<option value="">所持中のルアーがありません</option>`;
   } else {
@@ -375,22 +589,29 @@ function handlePurchaseSubmit(e) {
   const unitPrice = priceRaw ? parseInt(priceRaw, 10) : null;
   const memo = document.getElementById("purchase-memo").value.trim();
 
-  let targetLure = null;
+  let targetId = null;
+  let targetName = "";
 
   if (purchaseMode === "existing") {
-    const lureId = document.getElementById("purchase-lure-select").value;
-    targetLure = appState.lures.find((l) => l.id === lureId);
-    if (!targetLure) return;
-    targetLure.stock += qty;
+    targetId = document.getElementById("purchase-lure-select").value;
+    const lure = findMergedLure(targetId);
+    if (!lure) return;
+    targetName = lure.name;
+    if (!userData.ownedLures[targetId]) {
+      userData.ownedLures[targetId] = { stock: qty };
+    } else {
+      userData.ownedLures[targetId].stock = (Number(userData.ownedLures[targetId].stock) || 0) + qty;
+    }
   } else {
     const name = document.getElementById("new-lure-name").value.trim();
     const maker = document.getElementById("new-lure-maker").value.trim();
-    const genre = document.getElementById("new-lure-genre").value.trim();
+    const genre = document.getElementById("new-lure-genre").value;
     if (!name || !maker || !genre) return;
 
-    const nextNum = appState.lures.length + 1;
-    targetLure = {
-      id: `lure_${String(nextNum).padStart(3, "0")}_${Date.now().toString(36)}`,
+    targetId = `custom_${Date.now().toString(36)}`;
+    targetName = name;
+    userData.customLures.unshift({
+      id: targetId,
       name,
       maker,
       genre,
@@ -400,30 +621,28 @@ function handlePurchaseSubmit(e) {
       hookSize: document.getElementById("new-lure-hook").value.trim() || "-",
       ringSize: document.getElementById("new-lure-ring").value.trim() || "-",
       range: document.getElementById("new-lure-range").value.trim() || "-",
-      memo: "",
-      stock: qty,
-      initialLost: false,
-    };
-    appState.lures.unshift(targetLure);
+      specMemo: "",
+    });
+    userData.ownedLures[targetId] = { stock: qty };
   }
 
-  appState.purchaseHistory.unshift({
+  userData.purchaseHistory.unshift({
     id: `pur_${Date.now()}`,
     date,
-    lureId: targetLure.id,
-    lureName: targetLure.name,
+    lureId: targetId,
+    lureName: targetName,
     qty,
     unitPrice,
     memo,
   });
 
-  saveState();
+  saveUserData();
   renderAll();
   document.getElementById("purchase-form").reset();
   setDefaultDates();
   document.getElementById("purchase-qty").value = 1;
   setPurchaseMode("existing");
-  showToast(`${targetLure.name} を +${qty}個 登録しました`);
+  showToast(`${targetName} を +${qty}個 登録しました`);
 }
 
 function handleLostSubmit(e) {
@@ -440,7 +659,7 @@ function handleLostSubmit(e) {
 function handleCatchSubmit(e) {
   e.preventDefault();
   const lureId = document.getElementById("catch-lure-select").value;
-  const lure = appState.lures.find((l) => l.id === lureId);
+  const lure = findMergedLure(lureId);
   if (!lure) return;
 
   const kind = document.getElementById("catch-kind").value;
@@ -450,7 +669,7 @@ function handleCatchSubmit(e) {
   const place = document.getElementById("catch-place").value.trim();
   const memo = document.getElementById("catch-memo").value.trim();
 
-  appState.catchLogs.unshift({
+  userData.catchLogs.unshift({
     id: `catch_${Date.now()}`,
     lureId: lure.id,
     lureName: lure.name,
@@ -461,7 +680,7 @@ function handleCatchSubmit(e) {
     memo,
   });
 
-  saveState();
+  saveUserData();
   renderAll();
   document.getElementById("catch-size").value = "";
   document.getElementById("catch-place").value = "";
@@ -471,18 +690,19 @@ function handleCatchSubmit(e) {
 }
 
 function recordLost(lureId, date, memo) {
-  const lure = appState.lures.find((l) => l.id === lureId);
+  const lure = findMergedLure(lureId);
   if (!lure || lure.stock <= 0) return;
 
-  lure.stock -= 1;
+  const nextStock = lure.stock - 1;
+  userData.ownedLures[lureId].stock = nextStock;
 
-  if (Array.isArray(appState.boxes)) {
-    appState.boxes.forEach((box) => {
+  if (Array.isArray(userData.boxes)) {
+    userData.boxes.forEach((box) => {
       if (!Array.isArray(box.items)) return;
       box.items = box.items
         .map((item) => {
-          if (item.lureId === lureId && item.qty > lure.stock) {
-            return { ...item, qty: lure.stock };
+          if (item.lureId === lureId && item.qty > nextStock) {
+            return { ...item, qty: nextStock };
           }
           return item;
         })
@@ -490,7 +710,7 @@ function recordLost(lureId, date, memo) {
     });
   }
 
-  appState.lostHistory.unshift({
+  userData.lostHistory.unshift({
     id: `lost_${Date.now()}`,
     date,
     lureId: lure.id,
@@ -498,9 +718,9 @@ function recordLost(lureId, date, memo) {
     memo,
   });
 
-  saveState();
+  saveUserData();
   renderAll();
-  showToast(`${lure.name} をロスト登録しました（残 ${lure.stock}個）`);
+  showToast(`${lure.name} をロスト登録しました（残 ${nextStock}個）`);
 }
 
 function formatCatchLine(c) {
@@ -514,10 +734,10 @@ function formatCatchLine(c) {
 
 function renderHistory() {
   const catchEl = document.getElementById("catch-history-list");
-  if (appState.catchLogs.length === 0) {
+  if (userData.catchLogs.length === 0) {
     catchEl.innerHTML = `<div class="empty-text">釣果記録はまだありません。</div>`;
   } else {
-    catchEl.innerHTML = appState.catchLogs
+    catchEl.innerHTML = userData.catchLogs
       .map((c) => {
         const f = formatCatchLine(c);
         return `
@@ -534,10 +754,10 @@ function renderHistory() {
   }
 
   const purEl = document.getElementById("purchase-history-list");
-  if (appState.purchaseHistory.length === 0) {
-    purEl.innerHTML = `<div class="empty-text">導入後の購入履歴はまだありません。</div>`;
+  if (userData.purchaseHistory.length === 0) {
+    purEl.innerHTML = `<div class="empty-text">購入履歴はまだありません。</div>`;
   } else {
-    purEl.innerHTML = appState.purchaseHistory
+    purEl.innerHTML = userData.purchaseHistory
       .map((h) => {
         const priceStr = h.unitPrice ? ` / ¥${h.unitPrice.toLocaleString()}` : "";
         const memoStr = h.memo ? ` ・ ${escapeHtml(h.memo)}` : "";
@@ -555,10 +775,10 @@ function renderHistory() {
   }
 
   const lostEl = document.getElementById("lost-history-list");
-  if (appState.lostHistory.length === 0) {
-    lostEl.innerHTML = `<div class="empty-text">導入後のロスト履歴はまだありません。</div>`;
+  if (userData.lostHistory.length === 0) {
+    lostEl.innerHTML = `<div class="empty-text">ロスト履歴はまだありません。</div>`;
   } else {
-    lostEl.innerHTML = appState.lostHistory
+    lostEl.innerHTML = userData.lostHistory
       .map((h) => {
         const memoStr = h.memo ? escapeHtml(h.memo) : "メモなし";
         return `
@@ -581,7 +801,7 @@ function getBoxUsedSlots(box) {
 }
 
 function findOtherBoxForLure(lureId, excludeBoxId) {
-  return appState.boxes.find(
+  return userData.boxes.find(
     (b) => b.id !== excludeBoxId && (b.items || []).some((i) => i.lureId === lureId && i.qty > 0)
   );
 }
@@ -601,7 +821,7 @@ function classifyRange(rangeStr) {
 }
 
 function getBoxCandidateOptionsHtml(box) {
-  const candidateLures = [...appState.lures]
+  const candidateLures = getMergedLures()
     .filter((l) => {
       if (l.stock <= 0) return false;
       if (boxAddGenreFilter !== "ALL" && l.genre !== boxAddGenreFilter) return false;
@@ -614,7 +834,7 @@ function getBoxCandidateOptionsHtml(box) {
     .sort((a, b) => a.name.localeCompare(b.name, "ja"));
 
   if (candidateLures.length === 0) {
-    return `<option value="" disabled selected>該当するルアーがありません</option>`;
+    return `<option value="" disabled selected>投入できる所持ルアーがありません</option>`;
   }
 
   return candidateLures
@@ -643,14 +863,14 @@ function getBoxCandidateOptionsHtml(box) {
 }
 
 function moveBoxOrder(boxId, delta) {
-  const idx = appState.boxes.findIndex((b) => b.id === boxId);
+  const idx = userData.boxes.findIndex((b) => b.id === boxId);
   if (idx < 0) return;
   const targetIdx = idx + delta;
-  if (targetIdx < 0 || targetIdx >= appState.boxes.length) return;
-  const temp = appState.boxes[idx];
-  appState.boxes[idx] = appState.boxes[targetIdx];
-  appState.boxes[targetIdx] = temp;
-  saveState();
+  if (targetIdx < 0 || targetIdx >= userData.boxes.length) return;
+  const temp = userData.boxes[idx];
+  userData.boxes[idx] = userData.boxes[targetIdx];
+  userData.boxes[targetIdx] = temp;
+  saveUserData();
   renderBoxes();
 }
 
@@ -658,17 +878,17 @@ function renderBoxes() {
   const tabsEl = document.getElementById("box-tabs");
   const contentEl = document.getElementById("box-content");
 
-  if (appState.boxes.length === 0) {
+  if (userData.boxes.length === 0) {
     tabsEl.innerHTML = "";
     contentEl.innerHTML = `<div class="box-card"><div class="empty-text">ボックスがありません。「＋ 新規」から作成してください。</div></div>`;
     return;
   }
 
-  if (!appState.boxes.some((b) => b.id === activeBoxId)) {
-    activeBoxId = appState.boxes[0].id;
+  if (!userData.boxes.some((b) => b.id === activeBoxId)) {
+    activeBoxId = userData.boxes[0].id;
   }
 
-  tabsEl.innerHTML = appState.boxes
+  tabsEl.innerHTML = userData.boxes
     .map((b) => {
       const used = getBoxUsedSlots(b);
       return `<button class="box-tab${b.id === activeBoxId ? " active" : ""}" data-box-id="${b.id}">${escapeHtml(b.name)} (${used}/${b.maxSlots})</button>`;
@@ -682,8 +902,8 @@ function renderBoxes() {
     });
   });
 
-  const boxIdx = appState.boxes.findIndex((b) => b.id === activeBoxId);
-  const box = appState.boxes[boxIdx];
+  const boxIdx = userData.boxes.findIndex((b) => b.id === activeBoxId);
+  const box = userData.boxes[boxIdx];
   const usedSlots = getBoxUsedSlots(box);
   const fillPct = Math.min(100, Math.round((usedSlots / box.maxSlots) * 100));
 
@@ -698,9 +918,10 @@ function renderBoxes() {
   };
   const genreCounts = {};
 
+  const mergedMap = new Map(getMergedLures().map((l) => [l.id, l]));
   const resolvedItems = [];
   (box.items || []).forEach((item) => {
-    const lure = appState.lures.find((l) => l.id === item.lureId);
+    const lure = mergedMap.get(item.lureId);
     if (!lure) return;
     resolvedItems.push({ item, lure });
     totalCount += item.qty;
@@ -778,7 +999,7 @@ function renderBoxes() {
         <h2 class="box-title">${escapeHtml(box.name)}</h2>
         <div class="box-actions-inline">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-move-box-left" ${boxIdx === 0 ? "disabled" : ""} aria-label="左へ移動">◀</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-move-box-right" ${boxIdx === appState.boxes.length - 1 ? "disabled" : ""} aria-label="右へ移動">▶</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-move-box-right" ${boxIdx === userData.boxes.length - 1 ? "disabled" : ""} aria-label="右へ移動">▶</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-box">編集</button>
           <button type="button" class="btn btn-danger btn-sm" id="btn-delete-box">削除</button>
         </div>
@@ -870,8 +1091,8 @@ function renderBoxes() {
 }
 
 function changeBoxItemQty(boxId, lureId, delta) {
-  const box = appState.boxes.find((b) => b.id === boxId);
-  const lure = appState.lures.find((l) => l.id === lureId);
+  const box = userData.boxes.find((b) => b.id === boxId);
+  const lure = findMergedLure(lureId);
   if (!box || !lure) return false;
 
   box.items = box.items || [];
@@ -909,7 +1130,7 @@ function changeBoxItemQty(boxId, lureId, delta) {
     }
   }
 
-  saveState();
+  saveUserData();
   renderBoxes();
   return true;
 }
@@ -936,7 +1157,7 @@ function handleBoxFormSubmit(e) {
   if (!name) return;
 
   if (editId) {
-    const box = appState.boxes.find((b) => b.id === editId);
+    const box = userData.boxes.find((b) => b.id === editId);
     if (box) {
       box.name = name;
       box.maxSlots = maxSlots;
@@ -951,33 +1172,33 @@ function handleBoxFormSubmit(e) {
       maxSizeMm,
       items: [],
     };
-    appState.boxes.push(newBox);
+    userData.boxes.push(newBox);
     activeBoxId = newBox.id;
     showToast(`${name} を作成しました`);
   }
 
-  saveState();
+  saveUserData();
   closeBoxModal();
   renderBoxes();
 }
 
 function deleteBox(box) {
   if (!confirm(`ボックス「${box.name}」を削除しますか？（中のルアーは所持在庫に戻ります）`)) return;
-  appState.boxes = appState.boxes.filter((b) => b.id !== box.id);
-  activeBoxId = appState.boxes.length > 0 ? appState.boxes[0].id : null;
-  saveState();
+  userData.boxes = userData.boxes.filter((b) => b.id !== box.id);
+  activeBoxId = userData.boxes.length > 0 ? userData.boxes[0].id : null;
+  saveUserData();
   renderBoxes();
   showToast(`${box.name} を削除しました`);
 }
 
 /* ===== 詳細モーダル ===== */
 function openModal(lure) {
-  const assignedBox = appState.boxes.find((b) => (b.items || []).some((i) => i.lureId === lure.id));
+  const assignedBox = userData.boxes.find((b) => (b.items || []).some((i) => i.lureId === lure.id));
   const boxText = assignedBox ? assignedBox.name : "未編成";
 
   let boxAssignHtml = "";
-  if (lure.stock > 0 && appState.boxes.length > 0) {
-    const boxOptions = appState.boxes
+  if (lure.stock > 0 && userData.boxes.length > 0) {
+    const boxOptions = userData.boxes
       .map((b) => {
         const used = getBoxUsedSlots(b);
         const other = findOtherBoxForLure(lure.id, b.id);
@@ -1013,7 +1234,7 @@ function openModal(lure) {
     `;
   }
 
-  const lureCatches = appState.catchLogs.filter((c) => c.lureId === lure.id).slice(0, 5);
+  const lureCatches = userData.catchLogs.filter((c) => c.lureId === lure.id).slice(0, 5);
   const catchLogsHtml = lureCatches.length
     ? `
       <div class="modal-catch-logs">
@@ -1030,7 +1251,8 @@ function openModal(lure) {
 
   document.getElementById("modal-title").textContent = lure.name;
   document.getElementById("modal-body").innerHTML = `
-    <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+    <div style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:8px;">
+      ${lure.stock === 0 ? `<button type="button" class="btn btn-primary btn-sm" id="modal-btn-pick">＋ マイリストに追加</button>` : ""}
       <button type="button" class="btn btn-secondary btn-sm" id="modal-btn-edit-spec">✏️ スペックを編集</button>
     </div>
     <div class="spec-grid">
@@ -1053,6 +1275,19 @@ function openModal(lure) {
     </div>
   `;
 
+  const pickBtn = document.getElementById("modal-btn-pick");
+  if (pickBtn) {
+    pickBtn.addEventListener("click", () => {
+      pickCatalogLure(lure.id);
+      openModal(findMergedLure(lure.id));
+    });
+  }
+
+  document.getElementById("modal-btn-edit-spec").addEventListener("click", () => {
+    closeModal();
+    openEditLureModal(lure);
+  });
+
   const toBoxBtn = document.getElementById("modal-btn-to-box");
   if (toBoxBtn) {
     toBoxBtn.addEventListener("click", () => {
@@ -1063,17 +1298,12 @@ function openModal(lure) {
         return;
       }
       if (changeBoxItemQty(sel.value, lure.id, 1)) {
-        const targetBox = appState.boxes.find((b) => b.id === sel.value);
+        const targetBox = userData.boxes.find((b) => b.id === sel.value);
         showToast(`${targetBox.name} に1個投入しました`);
-        openModal(lure);
+        openModal(findMergedLure(lure.id));
       }
     });
   }
-
-  document.getElementById("modal-btn-edit-spec").addEventListener("click", () => {
-    closeModal();
-    openEditLureModal(lure);
-  });
 
   document.getElementById("modal-btn-catch").addEventListener("click", () => {
     closeModal();
@@ -1103,96 +1333,6 @@ function openModal(lure) {
 function closeModal() {
   document.getElementById("detail-modal").classList.add("hidden");
 }
-
-function showToast(msg) {
-  const el = document.getElementById("toast");
-  el.textContent = msg;
-  el.classList.remove("hidden");
-  clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.add("hidden"), 2600);
-}
-
-function exportJson() {
-  const blob = new Blob([JSON.stringify(appState, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `seabass-lures-backup-${getTodayStr()}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function handleImportJson(e) {
-  const file = e.target.files && e.target.files[0];
-  e.target.value = "";
-  if (!file) return;
-
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const parsed = JSON.parse(reader.result);
-      if (!parsed || !Array.isArray(parsed.lures)) {
-        alert("有効なバックアップJSONファイルではありません。");
-        return;
-      }
-      if (!confirm(`バックアップを復元しますか？（ルアー ${parsed.lures.length}件）
-現在のデータは上書きされます。`)) {
-        return;
-      }
-      appState = {
-        version: parsed.version || 1,
-        lures: parsed.lures,
-        purchaseHistory: Array.isArray(parsed.purchaseHistory) ? parsed.purchaseHistory : [],
-        lostHistory: Array.isArray(parsed.lostHistory) ? parsed.lostHistory : [],
-        catchLogs: Array.isArray(parsed.catchLogs) ? parsed.catchLogs : [],
-        boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
-      };
-      if (appState.boxes.length > 0) activeBoxId = appState.boxes[0].id;
-      saveState();
-      renderAll();
-      showToast("バックアップから復元しました");
-    } catch (err) {
-      alert("JSONファイルの読み込みに失敗しました。");
-    }
-  };
-  reader.readAsText(file);
-}
-
-async function resetData() {
-  if (!confirm("保存データを初期状態（78種・65個）に戻しますか？")) return;
-  localStorage.removeItem(STORAGE_KEY);
-  const res = await fetch("./data/initial_lures.json");
-  appState = await res.json();
-  appState.catchLogs = [];
-  saveState();
-  if (appState.boxes.length > 0) activeBoxId = appState.boxes[0].id;
-  renderAll();
-  switchTab("list");
-  showToast("初期データにリセットしました");
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-initApp();
-
-const STANDARD_GENRES = [
-  "ミノー",
-  "シャローランナー",
-  "ウェイクベイト",
-  "シンキングペンシル",
-  "ファットシンペン",
-  "トップウォーター",
-  "バイブレーション",
-  "メタルバイブレーション",
-  "スピンテール",
-  "ワーム",
-];
 
 function openEditLureModal(lure) {
   document.getElementById("edit-lure-id").value = lure.id;
@@ -1224,25 +1364,58 @@ function closeEditLureModal() {
 function handleEditLureSubmit(e) {
   e.preventDefault();
   const id = document.getElementById("edit-lure-id").value;
-  const lure = appState.lures.find((l) => l.id === id);
+  const lure = findMergedLure(id);
   if (!lure) return;
 
-  lure.name = document.getElementById("edit-lure-name").value.trim() || lure.name;
-  lure.maker = document.getElementById("edit-lure-maker").value.trim() || lure.maker;
-  lure.genre = document.getElementById("edit-lure-genre").value;
-  lure.type = document.getElementById("edit-lure-type").value;
-  lure.sizeMm = parseFloat(document.getElementById("edit-lure-size").value) || 0;
-  lure.weightG = parseFloat(document.getElementById("edit-lure-weight").value) || 0;
-  lure.range = document.getElementById("edit-lure-range").value.trim() || "-";
-  lure.hookSize = document.getElementById("edit-lure-hook").value.trim() || "-";
-  lure.ringSize = document.getElementById("edit-lure-ring").value.trim() || "-";
-  lure.memo = document.getElementById("edit-lure-memo").value.trim();
-  lure.userEdited = true;
+  const newName = document.getElementById("edit-lure-name").value.trim() || lure.name;
+  const newMaker = document.getElementById("edit-lure-maker").value.trim() || lure.maker;
+  const newGenre = document.getElementById("edit-lure-genre").value;
+  const newType = document.getElementById("edit-lure-type").value;
+  const newSize = parseFloat(document.getElementById("edit-lure-size").value) || 0;
+  const newWeight = parseFloat(document.getElementById("edit-lure-weight").value) || 0;
+  const newRange = document.getElementById("edit-lure-range").value.trim() || "-";
+  const newHook = document.getElementById("edit-lure-hook").value.trim() || "-";
+  const newRing = document.getElementById("edit-lure-ring").value.trim() || "-";
+  const newMemo = document.getElementById("edit-lure-memo").value.trim();
 
-  saveState();
+  if (!userData.ownedLures[id]) {
+    userData.ownedLures[id] = { stock: 0 };
+  }
+  userData.ownedLures[id].personalMemo = newMemo;
+  userData.ownedLures[id].override = {
+    name: newName,
+    maker: newMaker,
+    genre: newGenre,
+    type: newType,
+    sizeMm: newSize,
+    weightG: newWeight,
+    range: newRange,
+    hookSize: newHook,
+    ringSize: newRing,
+  };
+
+  saveUserData();
   closeEditLureModal();
   renderAll();
-  showToast(`${lure.name} の情報を更新しました`);
+  showToast(`${newName} の情報を保存しました`);
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.add("hidden"), 2600);
+}
+
+function exportJson() {
+  const blob = new Blob([JSON.stringify(userData, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `seabass-my-data-${getTodayStr()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function csvCell(val) {
@@ -1265,7 +1438,8 @@ function exportCsv() {
     "所持数",
     "メモ",
   ];
-  const rows = appState.lures.map((l) => [
+  const targetLures = getMergedLures().filter((l) => l.inMyList);
+  const rows = targetLures.map((l) => [
     l.id,
     l.name,
     l.maker,
@@ -1288,8 +1462,72 @@ function exportCsv() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `seabass-lures-list-${getTodayStr()}.csv`;
+  a.download = `seabass-mylist-${getTodayStr()}.csv`;
   a.click();
   URL.revokeObjectURL(url);
-  showToast("CSVを出力しました");
+  showToast("マイリストCSVを出力しました");
 }
+
+function handleImportJson(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (parsed && parsed.ownedLures && typeof parsed.ownedLures === "object") {
+        // 新形式 v2
+        if (!confirm("個人データバックアップを復元しますか？
+現在のデータは上書きされます。")) return;
+        userData = {
+          dataVersion: parsed.dataVersion || 2,
+          ownedLures: parsed.ownedLures,
+          customLures: Array.isArray(parsed.customLures) ? parsed.customLures : [],
+          purchaseHistory: Array.isArray(parsed.purchaseHistory) ? parsed.purchaseHistory : [],
+          lostHistory: Array.isArray(parsed.lostHistory) ? parsed.lostHistory : [],
+          catchLogs: Array.isArray(parsed.catchLogs) ? parsed.catchLogs : [],
+          boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
+        };
+      } else if (parsed && Array.isArray(parsed.lures)) {
+        // 旧形式 v1 バックアップにも対応
+        if (!confirm(`旧形式バックアップ（${parsed.lures.length}件）を新形式へ変換して復元しますか？`)) return;
+        userData = migrateLegacyV1ToV2(parsed);
+      } else {
+        alert("有効なバックアップJSONファイルではありません。");
+        return;
+      }
+
+      if (userData.boxes.length > 0) activeBoxId = userData.boxes[0].id;
+      saveUserData();
+      renderAll();
+      showToast("バックアップから復元しました");
+    } catch (err) {
+      alert("JSONファイルの読み込みに失敗しました。");
+    }
+  };
+  reader.readAsText(file);
+}
+
+function resetData() {
+  if (!confirm("あなたの所持数・ボックス・履歴をすべて空（所持0個）にリセットしますか？")) return;
+  localStorage.removeItem(USER_STORAGE_KEY);
+  localStorage.removeItem(LEGACY_STORAGE_KEY);
+  userData = createDefaultUserData();
+  saveUserData();
+  activeBoxId = userData.boxes[0].id;
+  renderAll();
+  switchTab("list");
+  showToast("個人データを空にリセットしました");
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+initApp();
