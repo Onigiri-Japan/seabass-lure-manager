@@ -12,37 +12,46 @@ const STANDARD_GENRES = [
   "バイブレーション",
   "メタルバイブレーション",
   "スピンテール",
+  "ジョイント",
+  "スイムベイト",
+  "メタルジグ",
   "ワーム",
 ];
 
-let catalogData = { catalogVersion: 2, lures: [] };
+let catalogData = { catalogVersion: 3, lures: [] };
 let userData = null;
 
 let listMode = "mine"; // "mine" | "catalog"
-let currentTypeFilter = "ALL";
 let currentMakerFilter = "ALL";
 let currentGenreFilter = "ALL";
 let currentSort = "default";
 let searchQuery = "";
 let showLost = true;
-let purchaseMode = "existing";
+
 let activeBoxId = null;
 let boxAddGenreFilter = "ALL";
 let boxAddSearchQuery = "";
+
+let catchSearchQuery = "";
+let catchMakerFilter = "ALL";
+let catchGenreFilter = "ALL";
+let selectedCatchLureId = "";
+
+let historyFilter = "all"; // "all" | "trip" | "catch" | "purchase" | "lost"
+
 const expandedSeriesIds = new Set();
 
 function createDefaultUserData() {
   return {
     dataVersion: 2,
     ownedLures: {}, // { [lureId]: { stock: number, personalMemo?: string, override?: {...} } }
-    customLures: [], // カタログに未掲載の個人登録ルアー
+    customLures: [],
     purchaseHistory: [],
     lostHistory: [],
     catchLogs: [],
+    tripLogs: [],
     boxes: [
-      { id: "box_180v", name: "メイホウ180V", maxSlots: 7, maxSizeMm: 170, items: [] },
-      { id: "box_140", name: "メイホウ140", maxSlots: 10, maxSizeMm: 125, items: [] },
-      { id: "box_120", name: "メイホウ120", maxSlots: 12, maxSizeMm: 110, items: [] },
+      { id: "box_1", name: "ボックス１", maxSlots: 10, maxSizeMm: 120, items: [] },
     ],
   };
 }
@@ -78,6 +87,7 @@ function migrateLegacyV1ToV2(v1) {
         id: l.id,
         name: l.name,
         maker: l.maker,
+        makers: splitMakers(l.maker),
         genre: l.genre,
         type: l.type,
         sizeMm: l.sizeMm,
@@ -94,10 +104,26 @@ function migrateLegacyV1ToV2(v1) {
   migrated.purchaseHistory = Array.isArray(v1.purchaseHistory) ? v1.purchaseHistory : [];
   migrated.lostHistory = Array.isArray(v1.lostHistory) ? v1.lostHistory : [];
   migrated.catchLogs = Array.isArray(v1.catchLogs) ? v1.catchLogs : [];
+  migrated.tripLogs = Array.isArray(v1.tripLogs) ? v1.tripLogs : [];
   if (Array.isArray(v1.boxes) && v1.boxes.length > 0) {
     migrated.boxes = v1.boxes;
   }
   return migrated;
+}
+
+function splitMakers(makerStr) {
+  const s = String(makerStr || "").trim();
+  if (!s) return [];
+  return s
+    .split(/\s*[×xX]\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+function lureMatchesMaker(lure, makerFilter) {
+  if (makerFilter === "ALL") return true;
+  const arr = Array.isArray(lure.makers) && lure.makers.length > 0 ? lure.makers : splitMakers(lure.maker);
+  return arr.includes(makerFilter);
 }
 
 async function loadCatalog() {
@@ -110,7 +136,7 @@ async function loadCatalog() {
         try {
           localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogData));
         } catch (storageErr) {
-          // 容量上限時はメモリのみ保持（SWキャッシュがオフラインを支える）
+          // 容量上限時はメモリのみ保持
         }
         return;
       }
@@ -161,6 +187,7 @@ async function initApp() {
   userData.purchaseHistory = userData.purchaseHistory || [];
   userData.lostHistory = userData.lostHistory || [];
   userData.catchLogs = userData.catchLogs || [];
+  userData.tripLogs = userData.tripLogs || [];
   userData.boxes = userData.boxes || [];
 
   if (userData.boxes.length > 0) {
@@ -178,8 +205,12 @@ function updateCatalogStatusText() {
   const catStatus = document.getElementById("catalog-status-text");
   if (!catStatus) return;
   const seriesSet = new Set(catalogData.lures.map((l) => l.seriesId || l.name));
-  const makerSet = new Set(catalogData.lures.map((l) => l.maker).filter(Boolean));
-  catStatus.textContent = `共通カタログ：${makerSet.size}メーカー / ${seriesSet.size}シリーズ / ${catalogData.lures.length}モデル（Ver.${catalogData.catalogVersion || 1}） / 個人カスタム：${userData.customLures.length}種`;
+  const makerSet = new Set();
+  catalogData.lures.forEach((l) => {
+    const arr = Array.isArray(l.makers) && l.makers.length > 0 ? l.makers : splitMakers(l.maker);
+    arr.forEach((m) => makerSet.add(m));
+  });
+  catStatus.textContent = `共通カタログ：${makerSet.size}メーカー / ${seriesSet.size}シリーズ / ${catalogData.lures.length}モデル（Ver.${catalogData.catalogVersion || 3}） / 個人カスタム：${userData.customLures.length}種`;
 }
 
 function saveUserData() {
@@ -215,13 +246,21 @@ function getMergedLures() {
     const override = owned && owned.override ? owned.override : {};
     const sizeMm = override.sizeMm !== undefined ? override.sizeMm : base.sizeMm;
     const weightG = override.weightG !== undefined ? override.weightG : base.weightG;
+    const maker = override.maker ?? base.maker;
+    const makers =
+      override.maker !== undefined
+        ? splitMakers(override.maker)
+        : Array.isArray(base.makers) && base.makers.length > 0
+        ? base.makers
+        : splitMakers(maker);
     return {
       id: base.id,
       seriesId: base.seriesId || base.id,
       seriesName: base.seriesName || override.name || base.name,
       modelLabel: base.modelLabel || "",
       name: override.name ?? base.name,
-      maker: override.maker ?? base.maker,
+      maker,
+      makers,
       genre: override.genre ?? base.genre,
       type: override.type ?? base.type,
       sizeMm: isValidNumber(sizeMm) ? sizeMm : null,
@@ -287,10 +326,14 @@ function getRoundedDateTimeLocalStr() {
 }
 
 function setDefaultDates() {
+  const dt = getRoundedDateTimeLocalStr();
   const today = getTodayStr();
-  document.getElementById("purchase-date").value = today;
-  document.getElementById("lost-date").value = today;
-  document.getElementById("catch-datetime").value = getRoundedDateTimeLocalStr();
+  const catchDt = document.getElementById("catch-datetime");
+  if (catchDt) catchDt.value = dt;
+  const tripStart = document.getElementById("trip-start");
+  if (tripStart) tripStart.value = dt;
+  const newLureDate = document.getElementById("new-lure-date");
+  if (newLureDate) newLureDate.value = today;
 }
 
 function bindEvents() {
@@ -307,15 +350,6 @@ function bindEvents() {
 
   document.getElementById("search-input").addEventListener("input", (e) => {
     searchQuery = e.target.value.trim().toLowerCase();
-    renderList();
-  });
-
-  document.getElementById("type-filters").addEventListener("click", (e) => {
-    const btn = e.target.closest(".chip");
-    if (!btn) return;
-    document.querySelectorAll("#type-filters .chip").forEach((c) => c.classList.remove("active"));
-    btn.classList.add("active");
-    currentTypeFilter = btn.dataset.type;
     renderList();
   });
 
@@ -344,6 +378,11 @@ function bindEvents() {
     renderList();
   });
 
+  document.getElementById("btn-open-new-lure").addEventListener("click", openNewLureModal);
+  document.getElementById("new-lure-backdrop").addEventListener("click", closeNewLureModal);
+  document.getElementById("new-lure-close").addEventListener("click", closeNewLureModal);
+  document.getElementById("new-lure-form").addEventListener("submit", handleNewLureSubmit);
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -352,13 +391,42 @@ function bindEvents() {
     btn.addEventListener("click", () => switchSubTab(btn.dataset.subtab));
   });
 
-  document.querySelectorAll(".mode-btn").forEach((btn) => {
-    btn.addEventListener("click", () => setPurchaseMode(btn.dataset.mode));
+  // 釣果ルアーピッカー
+  document.getElementById("catch-lure-search").addEventListener("input", (e) => {
+    catchSearchQuery = e.target.value.trim().toLowerCase();
+    renderCatchLurePicker();
+  });
+  document.getElementById("catch-maker-filter").addEventListener("change", (e) => {
+    catchMakerFilter = e.target.value;
+    renderCatchLurePicker();
+  });
+  document.getElementById("catch-genre-filter").addEventListener("change", (e) => {
+    catchGenreFilter = e.target.value;
+    renderCatchLurePicker();
   });
 
-  document.getElementById("purchase-form").addEventListener("submit", handlePurchaseSubmit);
-  document.getElementById("lost-form").addEventListener("submit", handleLostSubmit);
   document.getElementById("catch-form").addEventListener("submit", handleCatchSubmit);
+
+  // 釣行フォーム
+  document.getElementById("trip-weather-group").addEventListener("click", (e) => {
+    const btn = e.target.closest(".weather-btn");
+    if (!btn) return;
+    document.querySelectorAll(".weather-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("trip-weather").value = btn.dataset.weather;
+  });
+  document.getElementById("trip-form").addEventListener("submit", handleTripSubmit);
+
+  // 履歴フィルタ
+  document.getElementById("history-filters").addEventListener("click", (e) => {
+    const btn = e.target.closest(".chip");
+    if (!btn) return;
+    historyFilter = btn.dataset.hfilter;
+    document.querySelectorAll("#history-filters .chip").forEach((c) => {
+      c.classList.toggle("active", c.dataset.hfilter === historyFilter);
+    });
+    renderHistory();
+  });
 
   document.getElementById("btn-add-box").addEventListener("click", () => openBoxModal(null));
   document.getElementById("box-form").addEventListener("submit", handleBoxFormSubmit);
@@ -381,6 +449,11 @@ function bindEvents() {
   document.getElementById("btn-reset-data").addEventListener("click", resetData);
 }
 
+function resetMainScroll() {
+  const mainEl = document.getElementById("main-content");
+  if (mainEl) mainEl.scrollTop = 0;
+}
+
 function switchTab(tab) {
   document.querySelectorAll(".nav-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
@@ -394,7 +467,7 @@ function switchTab(tab) {
     renderList();
   } else if (tab === "stock") {
     document.getElementById("view-stock").classList.add("active");
-    renderStockForms();
+    renderCatchFormControls();
     renderHistory();
   } else if (tab === "boxes") {
     document.getElementById("view-boxes").classList.add("active");
@@ -403,6 +476,7 @@ function switchTab(tab) {
     document.getElementById("view-settings").classList.add("active");
     updateCatalogStatusText();
   }
+  resetMainScroll();
 }
 
 function switchSubTab(subtab) {
@@ -412,22 +486,14 @@ function switchSubTab(subtab) {
   document.querySelectorAll(".subview").forEach((v) => v.classList.remove("active"));
   document.getElementById(`subview-${subtab}`).classList.add("active");
   if (subtab === "catch") {
-    document.getElementById("catch-datetime").value = getRoundedDateTimeLocalStr();
+    renderCatchFormControls();
+  } else if (subtab === "trip") {
+    const tripStart = document.getElementById("trip-start");
+    if (tripStart && !tripStart.value) tripStart.value = getRoundedDateTimeLocalStr();
+  } else if (subtab === "history") {
+    renderHistory();
   }
-  if (subtab === "history") renderHistory();
-}
-
-function setPurchaseMode(mode) {
-  purchaseMode = mode;
-  document.querySelectorAll(".mode-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.mode === mode);
-  });
-  document.getElementById("existing-lure-group").classList.toggle("hidden", mode !== "existing");
-  document.getElementById("new-lure-fields").classList.toggle("hidden", mode !== "new");
-  document.getElementById("purchase-lure-select").required = mode === "existing";
-  document.getElementById("new-lure-name").required = mode === "new";
-  document.getElementById("new-lure-maker").required = mode === "new";
-  document.getElementById("new-lure-genre").required = mode === "new";
+  resetMainScroll();
 }
 
 function renderAll() {
@@ -436,7 +502,7 @@ function renderAll() {
   renderGenreOptions();
   renderNewLureGenreSelect();
   renderList();
-  renderStockForms();
+  renderCatchFormControls();
   renderHistory();
   renderBoxes();
   updateCatalogStatusText();
@@ -455,40 +521,77 @@ function getAllGenres() {
 }
 
 function getAllMakers() {
-  const merged = getMergedLures();
-  return [...new Set(merged.map((l) => l.maker).filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b, "ja")
-  );
+  const set = new Set();
+  getMergedLures().forEach((l) => {
+    (l.makers || []).forEach((m) => {
+      if (m) set.add(m);
+    });
+  });
+  return [...set].sort((a, b) => a.localeCompare(b, "ja"));
 }
 
 function renderMakerOptions() {
-  const select = document.getElementById("maker-filter");
-  if (!select) return;
-  const prev = currentMakerFilter;
   const makers = getAllMakers();
-  select.innerHTML =
+  const html =
     `<option value="ALL">全メーカー (${makers.length})</option>` +
     makers.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
-  if (prev === "ALL" || makers.includes(prev)) {
-    select.value = prev;
-  } else {
-    currentMakerFilter = "ALL";
-    select.value = "ALL";
+
+  const select = document.getElementById("maker-filter");
+  if (select) {
+    select.innerHTML = html;
+    if (currentMakerFilter === "ALL" || makers.includes(currentMakerFilter)) {
+      select.value = currentMakerFilter;
+    } else {
+      currentMakerFilter = "ALL";
+      select.value = "ALL";
+    }
+  }
+
+  const catchSelect = document.getElementById("catch-maker-filter");
+  if (catchSelect) {
+    const ownedMakersSet = new Set();
+    getMergedLures()
+      .filter((l) => l.inMyList && l.stock > 0)
+      .forEach((l) => (l.makers || []).forEach((m) => ownedMakersSet.add(m)));
+    const ownedMakers = [...ownedMakersSet].sort((a, b) => a.localeCompare(b, "ja"));
+    catchSelect.innerHTML =
+      `<option value="ALL">全メーカー (${ownedMakers.length})</option>` +
+      ownedMakers.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+    if (catchMakerFilter === "ALL" || ownedMakers.includes(catchMakerFilter)) {
+      catchSelect.value = catchMakerFilter;
+    } else {
+      catchMakerFilter = "ALL";
+      catchSelect.value = "ALL";
+    }
   }
 }
 
 function renderGenreOptions() {
-  const select = document.getElementById("genre-filter");
-  const prev = currentGenreFilter;
   const genres = getAllGenres();
-  select.innerHTML =
-    `<option value="ALL">全ジャンル (${genres.length})</option>` +
-    genres.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
-  if (prev === "ALL" || genres.includes(prev)) {
-    select.value = prev;
-  } else {
-    currentGenreFilter = "ALL";
-    select.value = "ALL";
+  const select = document.getElementById("genre-filter");
+  if (select) {
+    select.innerHTML =
+      `<option value="ALL">全ジャンル (${genres.length})</option>` +
+      genres.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
+    if (currentGenreFilter === "ALL" || genres.includes(currentGenreFilter)) {
+      select.value = currentGenreFilter;
+    } else {
+      currentGenreFilter = "ALL";
+      select.value = "ALL";
+    }
+  }
+
+  const catchGenreSel = document.getElementById("catch-genre-filter");
+  if (catchGenreSel) {
+    catchGenreSel.innerHTML =
+      `<option value="ALL">全ジャンル (${genres.length})</option>` +
+      genres.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
+    if (catchGenreFilter === "ALL" || genres.includes(catchGenreFilter)) {
+      catchGenreSel.value = catchGenreFilter;
+    } else {
+      catchGenreFilter = "ALL";
+      catchGenreSel.value = "ALL";
+    }
   }
 }
 
@@ -496,21 +599,6 @@ function renderNewLureGenreSelect() {
   const sel = document.getElementById("new-lure-genre");
   if (!sel) return;
   sel.innerHTML = STANDARD_GENRES.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
-}
-
-function matchesTypeFilter(lureType, filter) {
-  if (filter === "ALL") return true;
-  if (filter === "F") return lureType === "フローティング" || lureType === "スローフローティング";
-  if (filter === "S") {
-    return (
-      lureType === "シンキング" ||
-      lureType === "スローシンキング" ||
-      lureType === "ファストシンキング"
-    );
-  }
-  if (filter === "SP") return lureType === "サスペンド";
-  if (filter === "ワーム") return lureType === "ワーム";
-  return lureType === filter;
 }
 
 function getTypeShort(typeStr) {
@@ -567,7 +655,8 @@ function adjustCatalogStock(lureId, delta) {
   saveUserData();
   renderSummaryBadge();
   renderList();
-  renderStockForms();
+  renderMakerOptions();
+  renderCatchFormControls();
   renderBoxes();
   updateCatalogStatusText();
 }
@@ -582,8 +671,7 @@ function filterLures(allLures) {
       if (!lure.inMyList) return false;
       if (!showLost && lure.stock === 0) return false;
     }
-    if (!matchesTypeFilter(lure.type, currentTypeFilter)) return false;
-    if (currentMakerFilter !== "ALL" && lure.maker !== currentMakerFilter) return false;
+    if (!lureMatchesMaker(lure, currentMakerFilter)) return false;
     if (currentGenreFilter !== "ALL" && lure.genre !== currentGenreFilter) return false;
     if (searchQuery) {
       const target = `${lure.name} ${lure.seriesName} ${lure.modelLabel} ${lure.maker} ${lure.genre}`.toLowerCase();
@@ -677,7 +765,6 @@ function renderMyFlatList(filtered, listEl) {
 }
 
 function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
-  // 親シリーズIDごとにグルーピング
   const groupMap = new Map();
   filtered.forEach((lure) => {
     const key = lure.seriesId || `${lure.maker}::${lure.seriesName}`;
@@ -697,7 +784,6 @@ function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
 
   let groups = Array.from(groupMap.values());
 
-  // グループ内バリエーション並び替え
   groups.forEach((g) => {
     if (currentSort === "default") {
       g.variants.sort((a, b) => (a.sizeMm ?? 9999) - (b.sizeMm ?? 9999) || a.name.localeCompare(b.name, "ja"));
@@ -710,7 +796,6 @@ function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
     g.maxWeight = g.variants.reduce((mx, v) => Math.max(mx, v.weightG ?? -1), -1);
   });
 
-  // 親シリーズ並び替え
   if (currentSort === "name") {
     groups.sort((a, b) => a.seriesName.localeCompare(b.seriesName, "ja"));
   } else if (currentSort === "genre") {
@@ -818,8 +903,7 @@ function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
       ${variantsHtml}
     `;
 
-    const headerBtn = card.querySelector("[data-series-toggle]");
-    headerBtn.addEventListener("click", () => {
+    card.querySelector("[data-series-toggle]").addEventListener("click", () => {
       if (expandedSeriesIds.has(group.key)) {
         expandedSeriesIds.delete(group.key);
       } else {
@@ -866,139 +950,189 @@ function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
   listEl.appendChild(frag);
 }
 
-function renderStockForms() {
-  const purchaseSelect = document.getElementById("purchase-lure-select");
-  const lostSelect = document.getElementById("lost-lure-select");
-  const catchSelect = document.getElementById("catch-lure-select");
-  const prevPurchaseVal = purchaseSelect.value;
-  const prevLostVal = lostSelect.value;
-  const prevCatchVal = catchSelect.value;
-
-  const merged = getMergedLures().sort((a, b) => a.name.localeCompare(b.name, "ja"));
-
-  // 購入先は所持中を先頭にして選びやすくする
-  const purchaseSorted = [
-    ...merged.filter((l) => l.inMyList),
-    ...merged.filter((l) => !l.inMyList),
-  ];
-  purchaseSelect.innerHTML = purchaseSorted
-    .map((l) => `<option value="${l.id}">${escapeHtml(l.maker)} / ${escapeHtml(l.name)}（所持 ${l.stock}）</option>`)
-    .join("");
-  if (prevPurchaseVal && merged.some((l) => l.id === prevPurchaseVal)) {
-    purchaseSelect.value = prevPurchaseVal;
-  }
-
-  const catchCandidates = merged.filter((l) => l.inMyList);
-  const catchList = catchCandidates.length > 0 ? catchCandidates : merged;
-  catchSelect.innerHTML = catchList
-    .map((l) => `<option value="${l.id}">${escapeHtml(l.name)}</option>`)
-    .join("");
-  if (prevCatchVal && catchList.some((l) => l.id === prevCatchVal)) {
-    catchSelect.value = prevCatchVal;
-  }
-
-  const inStockLures = merged.filter((l) => l.stock > 0);
-  if (inStockLures.length === 0) {
-    lostSelect.innerHTML = `<option value="">所持中のルアーがありません</option>`;
-  } else {
-    lostSelect.innerHTML = inStockLures
-      .map((l) => `<option value="${l.id}">${escapeHtml(l.name)}（所持 ${l.stock}個）</option>`)
-      .join("");
-    if (prevLostVal && inStockLures.some((l) => l.id === prevLostVal)) {
-      lostSelect.value = prevLostVal;
-    }
-  }
+/* ===== 未掲載ルアー新規登録モーダル（ルアー画面から開く） ===== */
+function openNewLureModal() {
+  renderNewLureGenreSelect();
+  document.getElementById("new-lure-date").value = getTodayStr();
+  document.getElementById("new-lure-qty").value = 1;
+  document.getElementById("new-lure-modal").classList.remove("hidden");
 }
 
-function handlePurchaseSubmit(e) {
+function closeNewLureModal() {
+  document.getElementById("new-lure-modal").classList.add("hidden");
+}
+
+function handleNewLureSubmit(e) {
   e.preventDefault();
-  const date = document.getElementById("purchase-date").value;
-  const qty = Math.max(1, parseInt(document.getElementById("purchase-qty").value, 10) || 1);
-  const priceRaw = document.getElementById("purchase-price").value;
+  const name = document.getElementById("new-lure-name").value.trim();
+  const maker = document.getElementById("new-lure-maker").value.trim();
+  const genre = document.getElementById("new-lure-genre").value;
+  if (!name || !maker || !genre) return;
+
+  const sizeVal = parseFloat(document.getElementById("new-lure-size").value);
+  const weightVal = parseFloat(document.getElementById("new-lure-weight").value);
+  const date = document.getElementById("new-lure-date").value || getTodayStr();
+  const qty = Math.max(1, parseInt(document.getElementById("new-lure-qty").value, 10) || 1);
+  const priceRaw = document.getElementById("new-lure-price").value;
   const unitPrice = priceRaw ? parseInt(priceRaw, 10) : null;
-  const memo = document.getElementById("purchase-memo").value.trim();
+  const memo = document.getElementById("new-lure-memo").value.trim();
 
-  let targetId = null;
-  let targetName = "";
-
-  if (purchaseMode === "existing") {
-    targetId = document.getElementById("purchase-lure-select").value;
-    const lure = findMergedLure(targetId);
-    if (!lure) return;
-    targetName = lure.name;
-    if (!userData.ownedLures[targetId]) {
-      userData.ownedLures[targetId] = { stock: qty };
-    } else {
-      userData.ownedLures[targetId].stock = (Number(userData.ownedLures[targetId].stock) || 0) + qty;
-    }
-  } else {
-    const name = document.getElementById("new-lure-name").value.trim();
-    const maker = document.getElementById("new-lure-maker").value.trim();
-    const genre = document.getElementById("new-lure-genre").value;
-    if (!name || !maker || !genre) return;
-
-    const sizeVal = parseFloat(document.getElementById("new-lure-size").value);
-    const weightVal = parseFloat(document.getElementById("new-lure-weight").value);
-
-    targetId = `custom_${Date.now().toString(36)}`;
-    targetName = name;
-    userData.customLures.unshift({
-      id: targetId,
-      seriesId: targetId,
-      seriesName: name,
-      modelLabel: "",
-      name,
-      maker,
-      genre,
-      type: document.getElementById("new-lure-type").value,
-      sizeMm: Number.isFinite(sizeVal) ? sizeVal : null,
-      sizeRaw: Number.isFinite(sizeVal) ? String(sizeVal) : "個別確認",
-      weightG: Number.isFinite(weightVal) ? weightVal : null,
-      weightRaw: Number.isFinite(weightVal) ? String(weightVal) : "個別確認",
-      hookSize: document.getElementById("new-lure-hook").value.trim() || "個別確認",
-      ringSize: document.getElementById("new-lure-ring").value.trim() || "個別確認",
-      range: document.getElementById("new-lure-range").value.trim() || "個別確認",
-      specMemo: "",
-    });
-    userData.ownedLures[targetId] = { stock: qty };
-  }
-
+  const targetId = `custom_${Date.now().toString(36)}`;
+  userData.customLures.unshift({
+    id: targetId,
+    seriesId: targetId,
+    seriesName: name,
+    modelLabel: "",
+    name,
+    maker,
+    makers: splitMakers(maker),
+    genre,
+    type: document.getElementById("new-lure-type").value,
+    sizeMm: Number.isFinite(sizeVal) ? sizeVal : null,
+    sizeRaw: Number.isFinite(sizeVal) ? String(sizeVal) : "個別確認",
+    weightG: Number.isFinite(weightVal) ? weightVal : null,
+    weightRaw: Number.isFinite(weightVal) ? String(weightVal) : "個別確認",
+    hookSize: document.getElementById("new-lure-hook").value.trim() || "個別確認",
+    ringSize: document.getElementById("new-lure-ring").value.trim() || "個別確認",
+    range: document.getElementById("new-lure-range").value.trim() || "個別確認",
+    specMemo: "",
+  });
+  userData.ownedLures[targetId] = { stock: qty };
   userData.purchaseHistory.unshift({
     id: `pur_${Date.now()}`,
     date,
     lureId: targetId,
-    lureName: targetName,
+    lureName: name,
     qty,
     unitPrice,
     memo,
   });
 
   saveUserData();
+  document.getElementById("new-lure-form").reset();
+  closeNewLureModal();
   renderAll();
-  document.getElementById("purchase-form").reset();
-  setDefaultDates();
-  document.getElementById("purchase-qty").value = 1;
-  setPurchaseMode("existing");
-  showToast(`${targetName} を +${qty}個 登録しました`);
+  showToast(`${name} を +${qty}個 新規登録しました`);
 }
 
-function handleLostSubmit(e) {
-  e.preventDefault();
-  const lureId = document.getElementById("lost-lure-select").value;
-  if (!lureId) return;
-  const date = document.getElementById("lost-date").value;
-  const memo = document.getElementById("lost-memo").value.trim();
+/* ===== 釣果登録（所持中のマイリストのみ検索ピッカー） ===== */
+function renderCatchFormControls() {
+  renderCatchTripSelect();
+  renderMakerOptions();
+  renderGenreOptions();
+  renderCatchLurePicker();
+}
 
-  recordLost(lureId, date, memo);
-  document.getElementById("lost-memo").value = "";
+function renderCatchTripSelect() {
+  const sel = document.getElementById("catch-trip-select");
+  if (!sel) return;
+  const prev = sel.value;
+  const trips = userData.tripLogs || [];
+  sel.innerHTML =
+    `<option value="">指定なし</option>` +
+    trips
+      .map((t) => {
+        const dtLabel = formatTripDateTimeRange(t);
+        return `<option value="${escapeHtml(t.id)}">${escapeHtml(t.place)}（${escapeHtml(dtLabel)}）</option>`;
+      })
+      .join("");
+  if (prev && trips.some((t) => t.id === prev)) {
+    sel.value = prev;
+  }
+}
+
+function updateSelectedCatchBox() {
+  const box = document.getElementById("catch-selected-lure");
+  const hidden = document.getElementById("catch-lure-id");
+  if (!box || !hidden) return;
+  if (!selectedCatchLureId) {
+    hidden.value = "";
+    box.className = "selected-lure-box";
+    box.textContent = "下のリストから所持ルアーを選択してください";
+    return;
+  }
+  const lure = findMergedLure(selectedCatchLureId);
+  if (!lure || lure.stock <= 0) {
+    selectedCatchLureId = "";
+    hidden.value = "";
+    box.className = "selected-lure-box";
+    box.textContent = "下のリストから所持ルアーを選択してください";
+    return;
+  }
+  hidden.value = lure.id;
+  box.className = "selected-lure-box has-value";
+  box.textContent = `選択中：${lure.name}（${lure.maker} / 所持${lure.stock}）`;
+}
+
+function renderCatchLurePicker() {
+  const listEl = document.getElementById("catch-lure-picker-list");
+  if (!listEl) return;
+
+  const owned = getMergedLures()
+    .filter((l) => l.inMyList && l.stock > 0)
+    .filter((l) => lureMatchesMaker(l, catchMakerFilter))
+    .filter((l) => catchGenreFilter === "ALL" || l.genre === catchGenreFilter)
+    .filter((l) => {
+      if (!catchSearchQuery) return true;
+      const t = `${l.name} ${l.seriesName} ${l.modelLabel} ${l.maker} ${l.genre}`.toLowerCase();
+      return t.includes(catchSearchQuery);
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "ja"));
+
+  updateSelectedCatchBox();
+
+  if (owned.length === 0) {
+    listEl.innerHTML = `<div class="empty-text" style="text-align:center;">該当する所持ルアーがありません</div>`;
+    return;
+  }
+
+  listEl.innerHTML = owned
+    .map((l) => {
+      const typeInfo = getTypeShort(l.type);
+      const isSel = l.id === selectedCatchLureId;
+      return `
+        <button type="button" class="picker-item${isSel ? " selected" : ""}" data-catch-pick="${escapeHtml(l.id)}">
+          <div class="picker-item-main">
+            <div class="picker-item-name">
+              <span class="type-tag ${typeInfo.cls}">${escapeHtml(typeInfo.label)}</span>
+              <span>${escapeHtml(l.name)}</span>
+            </div>
+            <div class="picker-item-sub">${escapeHtml(l.maker)} ・ ${escapeHtml(formatSizeWeight(l))} ・ ${escapeHtml(l.genre)}</div>
+          </div>
+          <span class="picker-item-stock">所持${l.stock}</span>
+        </button>
+      `;
+    })
+    .join("");
+
+  listEl.querySelectorAll("[data-catch-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedCatchLureId = btn.dataset.catchPick;
+      renderCatchLurePicker();
+    });
+  });
+}
+
+function openCatchForTrip(trip) {
+  switchTab("stock");
+  switchSubTab("catch");
+  if (trip) {
+    document.getElementById("catch-trip-select").value = trip.id;
+    document.getElementById("catch-place").value = trip.place || "";
+    if (trip.start) document.getElementById("catch-datetime").value = trip.start;
+  }
 }
 
 function handleCatchSubmit(e) {
   e.preventDefault();
-  const lureId = document.getElementById("catch-lure-select").value;
+  const lureId = selectedCatchLureId || document.getElementById("catch-lure-id").value;
   const lure = findMergedLure(lureId);
-  if (!lure) return;
+  if (!lure || lure.stock <= 0) {
+    showToast("対象の所持ルアーを選択してください");
+    return;
+  }
 
+  const tripId = document.getElementById("catch-trip-select").value || "";
   const kind = document.getElementById("catch-kind").value;
   const sizeRaw = document.getElementById("catch-size").value;
   const fishSizeCm = sizeRaw ? parseFloat(sizeRaw) : null;
@@ -1008,6 +1142,7 @@ function handleCatchSubmit(e) {
 
   userData.catchLogs.unshift({
     id: `catch_${Date.now()}`,
+    tripId: tripId || undefined,
     lureId: lure.id,
     lureName: lure.name,
     kind,
@@ -1020,15 +1155,84 @@ function handleCatchSubmit(e) {
   saveUserData();
   renderAll();
   document.getElementById("catch-size").value = "";
-  document.getElementById("catch-place").value = "";
   document.getElementById("catch-memo").value = "";
-  document.getElementById("catch-datetime").value = getRoundedDateTimeLocalStr();
+  if (!tripId) {
+    document.getElementById("catch-place").value = "";
+    document.getElementById("catch-datetime").value = getRoundedDateTimeLocalStr();
+  }
   showToast(`${lure.name} の釣果を記録しました`);
+}
+
+/* ===== 釣行登録 ===== */
+function handleTripSubmit(e) {
+  e.preventDefault();
+  const place = document.getElementById("trip-place").value.trim();
+  const start = document.getElementById("trip-start").value;
+  const end = document.getElementById("trip-end").value;
+  const weather = document.getElementById("trip-weather").value || "晴";
+  const catchCount = Math.max(0, parseInt(document.getElementById("trip-catch-count").value, 10) || 0);
+  const memo = document.getElementById("trip-memo").value.trim();
+
+  if (!place || !start) return;
+
+  const newTrip = {
+    id: `trip_${Date.now()}`,
+    place,
+    start,
+    end: end || "",
+    weather,
+    catchCount,
+    memo,
+  };
+
+  userData.tripLogs.unshift(newTrip);
+  saveUserData();
+  renderAll();
+
+  document.getElementById("trip-form").reset();
+  document.getElementById("trip-start").value = getRoundedDateTimeLocalStr();
+  document.getElementById("trip-catch-count").value = 0;
+  document.getElementById("trip-weather").value = "晴";
+  document.querySelectorAll(".weather-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.weather === "晴");
+  });
+
+  showToast(`${place} の釣行を記録しました`);
+
+  if (catchCount >= 1) {
+    if (confirm(`キャッチ数 ${catchCount} の釣行を登録しました。\n続けて釣果を登録しますか？`)) {
+      openCatchForTrip(newTrip);
+    }
+  }
+}
+
+function recordPurchase(lureId, date, qty, unitPrice, memo) {
+  const lure = findMergedLure(lureId);
+  if (!lure) return false;
+  const safeQty = Math.max(1, parseInt(qty, 10) || 1);
+  if (!userData.ownedLures[lureId]) {
+    userData.ownedLures[lureId] = { stock: safeQty };
+  } else {
+    userData.ownedLures[lureId].stock = (Number(userData.ownedLures[lureId].stock) || 0) + safeQty;
+  }
+  userData.purchaseHistory.unshift({
+    id: `pur_${Date.now()}`,
+    date: date || getTodayStr(),
+    lureId,
+    lureName: lure.name,
+    qty: safeQty,
+    unitPrice: unitPrice ? parseInt(unitPrice, 10) : null,
+    memo: memo || "",
+  });
+  saveUserData();
+  renderAll();
+  showToast(`${lure.name} を +${safeQty}個 登録しました`);
+  return true;
 }
 
 function recordLost(lureId, date, memo) {
   const lure = findMergedLure(lureId);
-  if (!lure || lure.stock <= 0) return;
+  if (!lure || lure.stock <= 0) return false;
 
   const nextStock = lure.stock - 1;
   userData.ownedLures[lureId].stock = nextStock;
@@ -1049,15 +1253,33 @@ function recordLost(lureId, date, memo) {
 
   userData.lostHistory.unshift({
     id: `lost_${Date.now()}`,
-    date,
+    date: date || getTodayStr(),
     lureId: lure.id,
     lureName: lure.name,
-    memo,
+    memo: memo || "",
   });
 
   saveUserData();
   renderAll();
   showToast(`${lure.name} をロスト登録しました（残 ${nextStock}個）`);
+  return true;
+}
+
+function weatherIcon(w) {
+  if (w === "晴") return "☀️ 晴";
+  if (w === "曇り") return "☁️ 曇り";
+  if (w === "雨") return "🌧️ 雨";
+  return escapeHtml(w || "");
+}
+
+function formatTripDateTimeRange(t) {
+  const s = (t.start || "").replace("T", " ");
+  if (!t.end) return s || "日時未設定";
+  const e = t.end.replace("T", " ");
+  if (s.slice(0, 10) === e.slice(0, 10)) {
+    return `${s} 〜 ${e.slice(11)}`;
+  }
+  return `${s} 〜 ${e}`;
 }
 
 function formatCatchLine(c) {
@@ -1070,65 +1292,142 @@ function formatCatchLine(c) {
 }
 
 function renderHistory() {
+  // フィルタに応じてセクション表示切替
+  const map = {
+    trip: "history-sec-trip",
+    catch: "history-sec-catch",
+    purchase: "history-sec-purchase",
+    lost: "history-sec-lost",
+  };
+  Object.entries(map).forEach(([k, id]) => {
+    const sec = document.getElementById(id);
+    if (sec) sec.classList.toggle("hidden", historyFilter !== "all" && historyFilter !== k);
+  });
+
+  // 釣行履歴（紐づいた釣果も一緒に表示）
+  const tripEl = document.getElementById("trip-history-list");
+  if (tripEl) {
+    const trips = userData.tripLogs || [];
+    if (trips.length === 0) {
+      tripEl.innerHTML = `<div class="empty-text">釣行記録はまだありません。</div>`;
+    } else {
+      tripEl.innerHTML = trips
+        .map((t) => {
+          const linked = userData.catchLogs.filter((c) => c.tripId === t.id);
+          const count = Number(t.catchCount) || 0;
+          const badgeCls = count === 0 && linked.length === 0 ? "trip-badge skunk" : "trip-badge";
+          const badgeText =
+            count === 0 && linked.length === 0
+              ? "0匹（ホゲ）"
+              : linked.length > 0
+              ? `キャッチ ${count}（記録 ${linked.length}件）`
+              : `キャッチ ${count}`;
+          const memoStr = t.memo ? ` ・ ${escapeHtml(t.memo)}` : "";
+          const linkedHtml =
+            linked.length > 0
+              ? `<div class="trip-linked-catches">` +
+                linked
+                  .map((c) => {
+                    const f = formatCatchLine(c);
+                    return `<div class="trip-catch-row">🎣 ${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}</div>`;
+                  })
+                  .join("") +
+                `</div>`
+              : "";
+
+          return `
+            <div class="history-item">
+              <div class="history-top">
+                <span>${escapeHtml(t.place)}</span>
+                <span class="${badgeCls}">${badgeText}</span>
+              </div>
+              <div class="history-sub">${escapeHtml(formatTripDateTimeRange(t))} ・ ${weatherIcon(t.weather)}${memoStr}</div>
+              ${linkedHtml}
+              <div class="trip-card-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-add-catch-trip="${escapeHtml(t.id)}">＋ この釣行に釣果を追加</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      tripEl.querySelectorAll("[data-add-catch-trip]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = (userData.tripLogs || []).find((t) => t.id === btn.dataset.addCatchTrip);
+          if (target) openCatchForTrip(target);
+        });
+      });
+    }
+  }
+
+  // 釣果履歴
   const catchEl = document.getElementById("catch-history-list");
-  if (userData.catchLogs.length === 0) {
-    catchEl.innerHTML = `<div class="empty-text">釣果記録はまだありません。</div>`;
-  } else {
-    catchEl.innerHTML = userData.catchLogs
-      .map((c) => {
-        const f = formatCatchLine(c);
-        return `
-          <div class="history-item">
-            <div class="history-top">
-              <span>${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}</span>
-              <span class="history-date">${escapeHtml(f.dtStr)}</span>
+  if (catchEl) {
+    if (userData.catchLogs.length === 0) {
+      catchEl.innerHTML = `<div class="empty-text">釣果記録はまだありません。</div>`;
+    } else {
+      catchEl.innerHTML = userData.catchLogs
+        .map((c) => {
+          const f = formatCatchLine(c);
+          return `
+            <div class="history-item">
+              <div class="history-top">
+                <span>${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}</span>
+                <span class="history-date">${escapeHtml(f.dtStr)}</span>
+              </div>
+              <div class="history-sub">${f.placeStr || "場所未設定"}${f.memoStr}</div>
             </div>
-            <div class="history-sub">${f.placeStr || "場所未設定"}${f.memoStr}</div>
-          </div>
-        `;
-      })
-      .join("");
+          `;
+        })
+        .join("");
+    }
   }
 
+  // 購入履歴
   const purEl = document.getElementById("purchase-history-list");
-  if (userData.purchaseHistory.length === 0) {
-    purEl.innerHTML = `<div class="empty-text">購入履歴はまだありません。</div>`;
-  } else {
-    purEl.innerHTML = userData.purchaseHistory
-      .map((h) => {
-        const priceStr = h.unitPrice ? ` / ¥${h.unitPrice.toLocaleString()}` : "";
-        const memoStr = h.memo ? ` ・ ${escapeHtml(h.memo)}` : "";
-        return `
-          <div class="history-item">
-            <div class="history-top">
-              <span>${escapeHtml(h.lureName)}（+${h.qty}個）</span>
-              <span class="history-date">${escapeHtml(h.date)}</span>
+  if (purEl) {
+    if (userData.purchaseHistory.length === 0) {
+      purEl.innerHTML = `<div class="empty-text">購入履歴はまだありません。</div>`;
+    } else {
+      purEl.innerHTML = userData.purchaseHistory
+        .map((h) => {
+          const priceStr = h.unitPrice ? ` / ¥${h.unitPrice.toLocaleString()}` : "";
+          const memoStr = h.memo ? ` ・ ${escapeHtml(h.memo)}` : "";
+          return `
+            <div class="history-item">
+              <div class="history-top">
+                <span>${escapeHtml(h.lureName)}（+${h.qty}個）</span>
+                <span class="history-date">${escapeHtml(h.date)}</span>
+              </div>
+              <div class="history-sub">購入${priceStr}${memoStr}</div>
             </div>
-            <div class="history-sub">購入${priceStr}${memoStr}</div>
-          </div>
-        `;
-      })
-      .join("");
+          `;
+        })
+        .join("");
+    }
   }
 
+  // ロスト履歴
   const lostEl = document.getElementById("lost-history-list");
-  if (userData.lostHistory.length === 0) {
-    lostEl.innerHTML = `<div class="empty-text">ロスト履歴はまだありません。</div>`;
-  } else {
-    lostEl.innerHTML = userData.lostHistory
-      .map((h) => {
-        const memoStr = h.memo ? escapeHtml(h.memo) : "メモなし";
-        return `
-          <div class="history-item">
-            <div class="history-top">
-              <span>${escapeHtml(h.lureName)}（-1個）</span>
-              <span class="history-date">${escapeHtml(h.date)}</span>
+  if (lostEl) {
+    if (userData.lostHistory.length === 0) {
+      lostEl.innerHTML = `<div class="empty-text">ロスト履歴はまだありません。</div>`;
+    } else {
+      lostEl.innerHTML = userData.lostHistory
+        .map((h) => {
+          const memoStr = h.memo ? escapeHtml(h.memo) : "メモなし";
+          return `
+            <div class="history-item">
+              <div class="history-top">
+                <span>${escapeHtml(h.lureName)}（-1個）</span>
+                <span class="history-date">${escapeHtml(h.date)}</span>
+              </div>
+              <div class="history-sub">${memoStr}</div>
             </div>
-            <div class="history-sub">${memoStr}</div>
-          </div>
-        `;
-      })
-      .join("");
+          `;
+        })
+        .join("");
+    }
   }
 }
 
@@ -1489,7 +1788,7 @@ function openBoxModal(box) {
   document.getElementById("box-modal-title").textContent = box ? "ボックス設定を編集" : "新規ボックス登録";
   document.getElementById("box-name-input").value = box ? box.name : "";
   document.getElementById("box-slots-input").value = box ? box.maxSlots : 10;
-  document.getElementById("box-maxsize-input").value = box ? box.maxSizeMm : 140;
+  document.getElementById("box-maxsize-input").value = box ? box.maxSizeMm : 120;
   document.getElementById("box-modal").classList.remove("hidden");
 }
 
@@ -1548,8 +1847,8 @@ function formatSpecTextHtml(val) {
   return escapeHtml(s);
 }
 
-/* ===== 詳細モーダル ===== */
-function openModal(lure) {
+/* ===== 詳細モーダル（購入・ロスト登録もここで完結） ===== */
+function openModal(lure, inlineMode = null) {
   const assignedBox = userData.boxes.find((b) => (b.items || []).some((i) => i.lureId === lure.id));
   const boxText = assignedBox ? assignedBox.name : "未編成";
 
@@ -1616,6 +1915,55 @@ function openModal(lure) {
       ? `<div class="modal-sub-series">シリーズ：${escapeHtml(lure.seriesName)}</div>`
       : "";
 
+  let inlineFormHtml = "";
+  if (inlineMode === "buy") {
+    inlineFormHtml = `
+      <form id="modal-buy-form" class="modal-inline-form">
+        <h4>購入を登録（在庫を増やす）</h4>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="modal-buy-date">購入日</label>
+            <input type="date" id="modal-buy-date" value="${getTodayStr()}" required />
+          </div>
+          <div class="form-group">
+            <label for="modal-buy-qty">個数</label>
+            <input type="number" id="modal-buy-qty" min="1" value="1" required />
+          </div>
+          <div class="form-group">
+            <label for="modal-buy-price">単価(円)</label>
+            <input type="number" id="modal-buy-price" min="0" placeholder="2200" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="modal-buy-memo">メモ（カラー・店舗など）</label>
+          <input type="text" id="modal-buy-memo" placeholder="例：マットチャート" />
+        </div>
+        <div class="modal-inline-actions">
+          <button type="button" class="btn btn-secondary" id="modal-inline-cancel">キャンセル</button>
+          <button type="submit" class="btn btn-primary">購入を保存</button>
+        </div>
+      </form>
+    `;
+  } else if (inlineMode === "lost") {
+    inlineFormHtml = `
+      <form id="modal-lost-form" class="modal-inline-form danger">
+        <h4>ロストを登録（在庫を1減らす）</h4>
+        <div class="form-group">
+          <label for="modal-lost-date">ロスト日</label>
+          <input type="date" id="modal-lost-date" value="${getTodayStr()}" required />
+        </div>
+        <div class="form-group">
+          <label for="modal-lost-memo">メモ（場所・状況など）</label>
+          <input type="text" id="modal-lost-memo" placeholder="例：橋脚の明暗で根掛かり" />
+        </div>
+        <div class="modal-inline-actions">
+          <button type="button" class="btn btn-secondary" id="modal-inline-cancel">キャンセル</button>
+          <button type="submit" class="btn btn-danger">ロストを確定</button>
+        </div>
+      </form>
+    `;
+  }
+
   document.getElementById("modal-title").textContent = lure.name;
   document.getElementById("modal-body").innerHTML = `
     ${seriesSubHtml}
@@ -1638,10 +1986,11 @@ function openModal(lure) {
     ${catchLogsHtml}
     ${boxAssignHtml}
     <div class="modal-actions">
-      <button type="button" class="btn btn-catch" id="modal-btn-catch">🎣 釣果記録</button>
+      <button type="button" class="btn btn-catch" id="modal-btn-catch" ${lure.stock <= 0 ? "disabled" : ""}>🎣 釣果記録</button>
       <button type="button" class="btn btn-primary" id="modal-btn-buy">＋ 購入</button>
       <button type="button" class="btn btn-danger" id="modal-btn-lost" ${lure.stock <= 0 ? "disabled" : ""}>－ ロスト</button>
     </div>
+    ${inlineFormHtml}
   `;
 
   const pickBtn = document.getElementById("modal-btn-pick");
@@ -1675,26 +2024,52 @@ function openModal(lure) {
   }
 
   document.getElementById("modal-btn-catch").addEventListener("click", () => {
+    if (lure.stock <= 0) return;
+    selectedCatchLureId = lure.id;
     closeModal();
     switchTab("stock");
     switchSubTab("catch");
-    document.getElementById("catch-lure-select").value = lure.id;
   });
 
   document.getElementById("modal-btn-buy").addEventListener("click", () => {
-    closeModal();
-    switchTab("stock");
-    switchSubTab("purchase");
-    setPurchaseMode("existing");
-    document.getElementById("purchase-lure-select").value = lure.id;
+    openModal(findMergedLure(lure.id), inlineMode === "buy" ? null : "buy");
   });
 
   document.getElementById("modal-btn-lost").addEventListener("click", () => {
     if (lure.stock <= 0) return;
-    if (!confirm(`「${lure.name}」を1個ロストとして記録しますか？`)) return;
-    recordLost(lure.id, getTodayStr(), "");
-    closeModal();
+    openModal(findMergedLure(lure.id), inlineMode === "lost" ? null : "lost");
   });
+
+  const cancelBtn = document.getElementById("modal-inline-cancel");
+  if (cancelBtn) {
+    cancelBtn.addEventListener("click", () => openModal(findMergedLure(lure.id), null));
+  }
+
+  const buyForm = document.getElementById("modal-buy-form");
+  if (buyForm) {
+    buyForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const date = document.getElementById("modal-buy-date").value;
+      const qty = document.getElementById("modal-buy-qty").value;
+      const price = document.getElementById("modal-buy-price").value;
+      const memo = document.getElementById("modal-buy-memo").value.trim();
+      if (recordPurchase(lure.id, date, qty, price, memo)) {
+        openModal(findMergedLure(lure.id), null);
+      }
+    });
+  }
+
+  const lostForm = document.getElementById("modal-lost-form");
+  if (lostForm) {
+    lostForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const date = document.getElementById("modal-lost-date").value;
+      const memo = document.getElementById("modal-lost-memo").value.trim();
+      if (recordLost(lure.id, date, memo)) {
+        openModal(findMergedLure(lure.id), null);
+      }
+    });
+  }
 
   document.getElementById("detail-modal").classList.remove("hidden");
 }
@@ -1868,6 +2243,7 @@ function handleImportJson(e) {
           purchaseHistory: Array.isArray(parsed.purchaseHistory) ? parsed.purchaseHistory : [],
           lostHistory: Array.isArray(parsed.lostHistory) ? parsed.lostHistory : [],
           catchLogs: Array.isArray(parsed.catchLogs) ? parsed.catchLogs : [],
+          tripLogs: Array.isArray(parsed.tripLogs) ? parsed.tripLogs : [],
           boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
         };
       } else if (parsed && Array.isArray(parsed.lures)) {
@@ -1890,12 +2266,13 @@ function handleImportJson(e) {
 }
 
 function resetData() {
-  if (!confirm("あなたの所持数・ボックス・履歴をすべて空（所持0個）にリセットしますか？")) return;
+  if (!confirm("あなたの所持数・ボックス・釣行・履歴をすべて空（所持0個）にリセットしますか？")) return;
   localStorage.removeItem(USER_STORAGE_KEY);
   localStorage.removeItem(LEGACY_STORAGE_KEY);
   userData = createDefaultUserData();
   saveUserData();
   activeBoxId = userData.boxes[0].id;
+  selectedCatchLureId = "";
   renderAll();
   switchTab("list");
   showToast("個人データを空にリセットしました");

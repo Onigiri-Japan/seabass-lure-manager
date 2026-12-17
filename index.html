@@ -31,18 +31,12 @@
           autocomplete="off"
         />
       </div>
-      <div class="filter-row">
-        <div class="chip-group" id="type-filters">
-          <button type="button" class="chip active" data-type="ALL">すべて</button>
-          <button type="button" class="chip" data-type="F">F</button>
-          <button type="button" class="chip" data-type="S">S</button>
-          <button type="button" class="chip" data-type="SP">SP</button>
-          <button type="button" class="chip" data-type="ワーム">ワーム</button>
-        </div>
+      <div class="list-utility-row">
         <label class="toggle-lost" id="lost-toggle-wrap">
           <input type="checkbox" id="show-lost-toggle" checked />
-          <span>ロスト(0)表示</span>
+          <span>ロスト中ルアー表示</span>
         </label>
+        <button type="button" id="btn-open-new-lure" class="btn-outline-sm">＋ 未掲載ルアー登録</button>
       </div>
       <div class="sort-row sort-row-3">
         <select id="maker-filter" aria-label="メーカー絞り込み">
@@ -63,8 +57,8 @@
     </div>
   </header>
 
-  <main class="main-content">
-    <!-- 一覧 / カタログタブ -->
+  <main class="main-content" id="main-content">
+    <!-- ルアータブ（一覧 / カタログ） -->
     <section id="view-list" class="view active">
       <div class="count-bar-row">
         <div id="lure-count-bar" class="count-bar"></div>
@@ -73,137 +67,48 @@
       <div id="lure-list" class="lure-list"></div>
     </section>
 
-    <!-- 記録・履歴タブ -->
+    <!-- 記録タブ（釣果 / 釣行 / 履歴） -->
     <section id="view-stock" class="view">
       <div class="sub-tabs">
-        <button class="sub-tab active" data-subtab="purchase">購入</button>
-        <button class="sub-tab" data-subtab="lost">ロスト</button>
-        <button class="sub-tab" data-subtab="catch">釣果</button>
-        <button class="sub-tab" data-subtab="history">履歴</button>
-      </div>
-
-      <!-- 購入登録フォーム -->
-      <div id="subview-purchase" class="subview active">
-        <div class="form-card">
-          <div class="mode-switch">
-            <button type="button" class="mode-btn active" data-mode="existing">カタログ/所持から購入</button>
-            <button type="button" class="mode-btn" data-mode="new">未掲載ルアーを新規登録</button>
-          </div>
-
-          <form id="purchase-form">
-            <div id="existing-lure-group" class="form-group">
-              <label for="purchase-lure-select">対象ルアー</label>
-              <select id="purchase-lure-select" required></select>
-            </div>
-
-            <div id="new-lure-fields" class="hidden">
-              <div class="form-group">
-                <label for="new-lure-name">ルアー名 <span class="req">*</span></label>
-                <input type="text" id="new-lure-name" placeholder="例：カゲロウ 124F" />
-              </div>
-              <div class="form-row-2">
-                <div class="form-group">
-                  <label for="new-lure-maker">メーカー <span class="req">*</span></label>
-                  <input type="text" id="new-lure-maker" placeholder="例：メガバス" />
-                </div>
-                <div class="form-group">
-                  <label for="new-lure-genre">ジャンル <span class="req">*</span></label>
-                  <select id="new-lure-genre"></select>
-                </div>
-              </div>
-              <div class="form-row-3">
-                <div class="form-group">
-                  <label for="new-lure-type">タイプ</label>
-                  <select id="new-lure-type">
-                    <option value="フローティング">F</option>
-                    <option value="スローフローティング">SF</option>
-                    <option value="シンキング">S</option>
-                    <option value="スローシンキング">SS</option>
-                    <option value="ファストシンキング">FS</option>
-                    <option value="サスペンド">SP</option>
-                    <option value="ワーム">ワーム</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="new-lure-size">サイズ(mm)</label>
-                  <input type="number" step="0.1" id="new-lure-size" placeholder="124" />
-                </div>
-                <div class="form-group">
-                  <label for="new-lure-weight">重量(g)</label>
-                  <input type="number" step="0.1" id="new-lure-weight" placeholder="22" />
-                </div>
-              </div>
-              <div class="form-row-3">
-                <div class="form-group">
-                  <label for="new-lure-range">レンジ</label>
-                  <input type="text" id="new-lure-range" placeholder="0〜20cm" />
-                </div>
-                <div class="form-group">
-                  <label for="new-lure-hook">フック</label>
-                  <input type="text" id="new-lure-hook" placeholder="#4×3" />
-                </div>
-                <div class="form-group">
-                  <label for="new-lure-ring">リング</label>
-                  <input type="text" id="new-lure-ring" placeholder="#3" />
-                </div>
-              </div>
-            </div>
-
-            <div class="form-row-3">
-              <div class="form-group">
-                <label for="purchase-date">購入日 <span class="req">*</span></label>
-                <input type="date" id="purchase-date" required />
-              </div>
-              <div class="form-group">
-                <label for="purchase-qty">購入数 <span class="req">*</span></label>
-                <input type="number" id="purchase-qty" min="1" value="1" required />
-              </div>
-              <div class="form-group">
-                <label for="purchase-price">単価(円)</label>
-                <input type="number" id="purchase-price" min="0" placeholder="2200" />
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="purchase-memo">メモ（カラー・店舗など）</label>
-              <input type="text" id="purchase-memo" placeholder="例：マットチャート / 釣具のポイント" />
-            </div>
-
-            <button type="submit" class="btn btn-primary btn-full">購入を登録して在庫を増やす</button>
-          </form>
-        </div>
-      </div>
-
-      <!-- ロスト登録フォーム -->
-      <div id="subview-lost" class="subview">
-        <div class="form-card">
-          <form id="lost-form">
-            <div class="form-group">
-              <label for="lost-lure-select">ロストしたルアー（所持中のみ）</label>
-              <select id="lost-lure-select" required></select>
-            </div>
-            <div class="form-group">
-              <label for="lost-date">ロスト日 <span class="req">*</span></label>
-              <input type="date" id="lost-date" required />
-            </div>
-            <div class="form-group">
-              <label for="lost-memo">メモ（場所・状況など）</label>
-              <input type="text" id="lost-memo" placeholder="例：橋脚の明暗で根掛かり" />
-            </div>
-            <p class="form-hint">※ 登録すると所持数が1個減り、仮想ボックスに編成されている場合は自動で調整されます。</p>
-            <button type="submit" class="btn btn-danger btn-full">ロストを登録して在庫を1減らす</button>
-          </form>
-        </div>
+        <button type="button" class="sub-tab active" data-subtab="catch">釣果</button>
+        <button type="button" class="sub-tab" data-subtab="trip">釣行</button>
+        <button type="button" class="sub-tab" data-subtab="history">履歴</button>
       </div>
 
       <!-- 釣果登録フォーム -->
-      <div id="subview-catch" class="subview">
+      <div id="subview-catch" class="subview active">
         <div class="form-card">
           <form id="catch-form">
             <div class="form-group">
-              <label for="catch-lure-select">対象ルアー <span class="req">*</span></label>
-              <select id="catch-lure-select" required></select>
+              <label>対象ルアー（所持中のマイリストのみ） <span class="req">*</span></label>
+              <input type="hidden" id="catch-lure-id" />
+              <div id="catch-selected-lure" class="selected-lure-box">下のリストからルアーを選択してください</div>
+              <div class="picker-panel">
+                <input
+                  type="search"
+                  id="catch-lure-search"
+                  placeholder="ルアー名・シリーズ・メーカーで検索"
+                  autocomplete="off"
+                />
+                <div class="box-filter-row picker-filters">
+                  <select id="catch-maker-filter" aria-label="メーカー絞り込み">
+                    <option value="ALL">全メーカー</option>
+                  </select>
+                  <select id="catch-genre-filter" aria-label="ジャンル絞り込み">
+                    <option value="ALL">全ジャンル</option>
+                  </select>
+                </div>
+                <div id="catch-lure-picker-list" class="picker-list"></div>
+              </div>
             </div>
+
+            <div class="form-group">
+              <label for="catch-trip-select">紐づける釣行（任意）</label>
+              <select id="catch-trip-select">
+                <option value="">指定なし</option>
+              </select>
+            </div>
+
             <div class="form-row-2">
               <div class="form-group">
                 <label for="catch-kind">釣果の種類</label>
@@ -220,8 +125,8 @@
               </div>
             </div>
             <div class="form-group">
-              <label for="catch-datetime">日時（30分単位・任意）</label>
-              <input type="datetime-local" id="catch-datetime" step="1800" />
+              <label for="catch-datetime">日時（任意）</label>
+              <input type="datetime-local" id="catch-datetime" />
             </div>
             <div class="form-group">
               <label for="catch-place">場所</label>
@@ -236,17 +141,71 @@
         </div>
       </div>
 
+      <!-- 釣行登録フォーム -->
+      <div id="subview-trip" class="subview">
+        <div class="form-card">
+          <form id="trip-form">
+            <div class="form-group">
+              <label for="trip-place">場所 <span class="req">*</span></label>
+              <input type="text" id="trip-place" placeholder="例：〇〇川 河口" required />
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="trip-start">開始日時 <span class="req">*</span></label>
+                <input type="datetime-local" id="trip-start" required />
+              </div>
+              <div class="form-group">
+                <label for="trip-end">終了日時（任意）</label>
+                <input type="datetime-local" id="trip-end" />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label>天気</label>
+                <input type="hidden" id="trip-weather" value="晴" />
+                <div class="weather-group" id="trip-weather-group">
+                  <button type="button" class="weather-btn active" data-weather="晴">☀️ 晴</button>
+                  <button type="button" class="weather-btn" data-weather="曇り">☁️ 曇り</button>
+                  <button type="button" class="weather-btn" data-weather="雨">🌧️ 雨</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="trip-catch-count">キャッチ数</label>
+                <input type="number" id="trip-catch-count" min="0" value="0" required />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="trip-memo">メモ</label>
+              <input type="text" id="trip-memo" placeholder="例：ベイト多め、下げ潮メイン" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">釣行を記録する</button>
+          </form>
+        </div>
+      </div>
+
       <!-- 履歴 -->
       <div id="subview-history" class="subview">
-        <div class="history-section">
+        <div class="history-filter-row" id="history-filters">
+          <button type="button" class="chip active" data-hfilter="all">すべて</button>
+          <button type="button" class="chip" data-hfilter="trip">釣行</button>
+          <button type="button" class="chip" data-hfilter="catch">釣果</button>
+          <button type="button" class="chip" data-hfilter="purchase">購入</button>
+          <button type="button" class="chip" data-hfilter="lost">ロスト</button>
+        </div>
+
+        <div class="history-section" id="history-sec-trip">
+          <h3>釣行履歴</h3>
+          <div id="trip-history-list" class="history-list"></div>
+        </div>
+        <div class="history-section" id="history-sec-catch">
           <h3>釣果履歴</h3>
           <div id="catch-history-list" class="history-list"></div>
         </div>
-        <div class="history-section">
+        <div class="history-section" id="history-sec-purchase">
           <h3>購入履歴</h3>
           <div id="purchase-history-list" class="history-list"></div>
         </div>
-        <div class="history-section">
+        <div class="history-section" id="history-sec-lost">
           <h3>ロスト履歴</h3>
           <div id="lost-history-list" class="history-list"></div>
         </div>
@@ -259,7 +218,6 @@
         <div id="box-tabs" class="box-tabs"></div>
         <button id="btn-add-box" class="btn-add-box" type="button">＋ 新規</button>
       </div>
-
       <div id="box-content"></div>
     </section>
 
@@ -268,7 +226,7 @@
       <div class="settings-card">
         <h2>個人データ管理（バックアップ / 復元）</h2>
         <p class="settings-note">
-          共通のルアーカタログとは別に、あなたの所持数・ボックス・釣果などの個人データだけがこの端末に保存されています。
+          共通のルアーカタログとは別に、あなたの所持数・ボックス・釣行・釣果などの個人データだけがこの端末に保存されています。
         </p>
         <div class="settings-actions">
           <button id="btn-export-json" class="btn btn-primary">個人データ(JSON)をダウンロード</button>
@@ -288,25 +246,25 @@
   </main>
 
   <nav class="bottom-nav">
-    <button class="nav-btn active" data-tab="list">
+    <button type="button" class="nav-btn active" data-tab="list">
       <span class="nav-icon">🐟</span>
-      <span class="nav-label">一覧</span>
+      <span class="nav-label">ルアー</span>
     </button>
-    <button class="nav-btn" data-tab="stock">
+    <button type="button" class="nav-btn" data-tab="stock">
       <span class="nav-icon">📝</span>
-      <span class="nav-label">記録/履歴</span>
+      <span class="nav-label">記録</span>
     </button>
-    <button class="nav-btn" data-tab="boxes">
+    <button type="button" class="nav-btn" data-tab="boxes">
       <span class="nav-icon">🧰</span>
       <span class="nav-label">ボックス</span>
     </button>
-    <button class="nav-btn" data-tab="settings">
+    <button type="button" class="nav-btn" data-tab="settings">
       <span class="nav-icon">⚙️</span>
       <span class="nav-label">設定</span>
     </button>
   </nav>
 
-  <!-- ルアー詳細モーダル -->
+  <!-- ルアー詳細モーダル（購入・ロスト登録もここで完結） -->
   <div id="detail-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="modal-backdrop"></div>
     <div class="modal-sheet">
@@ -315,6 +273,88 @@
         <button id="modal-close" class="modal-close" aria-label="閉じる">✕</button>
       </div>
       <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 未掲載ルアー新規登録モーダル（ルアー画面から開く） -->
+  <div id="new-lure-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="new-lure-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>未掲載ルアーを新規登録</h2>
+        <button id="new-lure-close" class="modal-close" aria-label="閉じる">✕</button>
+      </div>
+      <form id="new-lure-form">
+        <div class="form-group">
+          <label for="new-lure-name">ルアー名 <span class="req">*</span></label>
+          <input type="text" id="new-lure-name" placeholder="例：カゲロウ 124F" required />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="new-lure-maker">メーカー <span class="req">*</span></label>
+            <input type="text" id="new-lure-maker" placeholder="例：Megabass" required />
+          </div>
+          <div class="form-group">
+            <label for="new-lure-genre">ジャンル <span class="req">*</span></label>
+            <select id="new-lure-genre" required></select>
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="new-lure-type">タイプ</label>
+            <select id="new-lure-type">
+              <option value="フローティング">フローティング (F)</option>
+              <option value="スローフローティング">スローフローティング (SF)</option>
+              <option value="シンキング">シンキング (S)</option>
+              <option value="スローシンキング">スローシンキング (SS)</option>
+              <option value="ファストシンキング">ファストシンキング (FS)</option>
+              <option value="サスペンド">サスペンド (SP)</option>
+              <option value="ワーム">ワーム (W)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="new-lure-size">サイズ(mm)</label>
+            <input type="number" step="0.1" id="new-lure-size" placeholder="124" />
+          </div>
+          <div class="form-group">
+            <label for="new-lure-weight">重量(g)</label>
+            <input type="number" step="0.1" id="new-lure-weight" placeholder="22" />
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="new-lure-range">レンジ</label>
+            <input type="text" id="new-lure-range" placeholder="0〜20cm" />
+          </div>
+          <div class="form-group">
+            <label for="new-lure-hook">フック</label>
+            <input type="text" id="new-lure-hook" placeholder="#4×3" />
+          </div>
+          <div class="form-group">
+            <label for="new-lure-ring">リング</label>
+            <input type="text" id="new-lure-ring" placeholder="#3" />
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="new-lure-date">購入日 <span class="req">*</span></label>
+            <input type="date" id="new-lure-date" required />
+          </div>
+          <div class="form-group">
+            <label for="new-lure-qty">登録数 <span class="req">*</span></label>
+            <input type="number" id="new-lure-qty" min="1" value="1" required />
+          </div>
+          <div class="form-group">
+            <label for="new-lure-price">単価(円)</label>
+            <input type="number" id="new-lure-price" min="0" placeholder="2200" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="new-lure-memo">メモ（カラー・店舗など）</label>
+          <input type="text" id="new-lure-memo" placeholder="例：マットチャート" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">新規ルアーを登録する</button>
+      </form>
     </div>
   </div>
 
