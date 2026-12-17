@@ -4,19 +4,22 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="LureMgr" />
   <meta name="theme-color" content="#0f172a" />
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=13" />
 </head>
 <body>
   <header class="app-header" id="app-header">
     <div class="header-top">
       <h1>Seabass Lure Manager</h1>
-      <span id="summary-badge" class="summary-badge">読込中...</span>
+      <div class="header-right">
+        <span id="summary-badge" class="summary-badge">読込中...</span>
+        <button type="button" id="btn-open-settings" class="settings-icon-btn" aria-label="設定">⚙️</button>
+      </div>
     </div>
     <div id="list-controls">
       <div class="list-mode-tabs">
@@ -221,12 +224,34 @@
       <div id="box-content"></div>
     </section>
 
-    <!-- 設定タブ -->
+    <!-- 小物在庫管理タブ -->
+    <section id="view-tackle" class="view">
+      <div class="sub-tabs" id="tackle-cat-tabs">
+        <button type="button" class="sub-tab active" data-tcat="hook">フック</button>
+        <button type="button" class="sub-tab" data-tcat="snap">スナップ</button>
+        <button type="button" class="sub-tab" data-tcat="ring">リング</button>
+        <button type="button" class="sub-tab" data-tcat="line">ライン</button>
+      </div>
+
+      <div class="tackle-toolbar">
+        <label class="toggle-lost">
+          <input type="checkbox" id="tackle-low-only" />
+          <span>要補充のみ表示</span>
+        </label>
+        <button type="button" id="btn-add-tackle" class="btn-outline-sm">＋ 小物を登録</button>
+      </div>
+
+      <div id="tackle-subtype-chips" class="history-filter-row hidden"></div>
+      <div id="tackle-count-bar" class="count-bar"></div>
+      <div id="tackle-list" class="lure-list"></div>
+    </section>
+
+    <!-- 設定画面（ヘッダー右上の歯車から開く） -->
     <section id="view-settings" class="view">
       <div class="settings-card">
         <h2>個人データ管理（バックアップ / 復元）</h2>
         <p class="settings-note">
-          共通のルアーカタログとは別に、あなたの所持数・ボックス・釣行・釣果などの個人データだけがこの端末に保存されています。
+          共通のルアーカタログとは別に、あなたの所持数・ボックス・小物・釣行・釣果などの個人データだけがこの端末に保存されています。
         </p>
         <div class="settings-actions">
           <button id="btn-export-json" class="btn btn-primary">個人データ(JSON)をダウンロード</button>
@@ -258,9 +283,9 @@
       <span class="nav-icon">🧰</span>
       <span class="nav-label">ボックス</span>
     </button>
-    <button type="button" class="nav-btn" data-tab="settings">
-      <span class="nav-icon">⚙️</span>
-      <span class="nav-label">設定</span>
+    <button type="button" class="nav-btn" data-tab="tackle">
+      <span class="nav-icon">🪝</span>
+      <span class="nav-label">小物</span>
     </button>
   </nav>
 
@@ -273,6 +298,131 @@
         <button id="modal-close" class="modal-close" aria-label="閉じる">✕</button>
       </div>
       <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ボックスへルアーを追加するピッカーモーダル -->
+  <div id="box-add-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="box-add-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="box-add-modal-title">ルアーを入れる</h2>
+        <button id="box-add-close" class="modal-close" aria-label="閉じる">✕</button>
+      </div>
+      <div class="box-add-modal-meta" id="box-add-slots-info"></div>
+      <div class="search-row" style="margin-bottom:8px;">
+        <input type="search" id="box-add-search" placeholder="ルアー名・シリーズ・メーカーで検索" autocomplete="off" />
+      </div>
+      <div class="box-filter-row">
+        <select id="box-add-maker" aria-label="メーカー絞り込み">
+          <option value="ALL">全メーカー</option>
+        </select>
+        <select id="box-add-genre" aria-label="ジャンル絞り込み">
+          <option value="ALL">全ジャンル</option>
+        </select>
+      </div>
+      <label class="toggle-lost" style="margin-bottom:8px;">
+        <input type="checkbox" id="box-add-show-unavailable" />
+        <span>サイズ超過・他ボックス編成中も表示</span>
+      </label>
+      <div id="box-add-picker-list" class="picker-list picker-list-tall"></div>
+    </div>
+  </div>
+
+  <!-- 小物追加・編集モーダル -->
+  <div id="tackle-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="tackle-modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="tackle-modal-title">小物を登録</h2>
+        <button id="tackle-modal-close" class="modal-close" aria-label="閉じる">✕</button>
+      </div>
+      <form id="tackle-form">
+        <input type="hidden" id="tackle-edit-id" />
+        <div class="form-group">
+          <label for="tackle-cat-select">カテゴリ</label>
+          <select id="tackle-cat-select">
+            <option value="hook">フック</option>
+            <option value="snap">スナップ</option>
+            <option value="ring">スプリットリング</option>
+            <option value="line">ライン / リーダー</option>
+          </select>
+        </div>
+
+        <!-- フック固有 -->
+        <div id="tackle-fields-hook">
+          <div class="form-group">
+            <label for="tackle-hook-type">フック種類</label>
+            <select id="tackle-hook-type">
+              <option value="トレブル">トレブル</option>
+              <option value="ダブル">ダブル</option>
+              <option value="シングル">シングル</option>
+              <option value="オフセット">オフセット</option>
+              <option value="マス針">マス針</option>
+              <option value="ジグヘッド">ジグヘッド</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- ライン固有 -->
+        <div id="tackle-fields-line" class="hidden">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="tackle-line-role">用途</label>
+              <select id="tackle-line-role">
+                <option value="メイン">メインライン</option>
+                <option value="リーダー">リーダー</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="tackle-line-material">素材</label>
+              <select id="tackle-line-material">
+                <option value="PE">PE</option>
+                <option value="フロロ">フロロ</option>
+                <option value="ナイロン">ナイロン</option>
+                <option value="エステル">エステル</option>
+                <option value="その他">その他</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="tackle-size" id="tackle-size-label">サイズ <span class="req">*</span></label>
+            <input type="text" id="tackle-size" placeholder="例：#6 / #0 / 0.8号" required />
+          </div>
+          <div class="form-group">
+            <label for="tackle-name">名前・銘柄（任意）</label>
+            <input type="text" id="tackle-name" placeholder="例：SPMH / ST-46" />
+          </div>
+        </div>
+
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="tackle-qty">残数</label>
+            <input type="number" step="1" min="0" id="tackle-qty" value="1" />
+          </div>
+          <div class="form-group">
+            <label for="tackle-unit">単位</label>
+            <input type="text" id="tackle-unit" value="個" placeholder="個/本/パック/m" />
+          </div>
+          <div class="form-group">
+            <label for="tackle-threshold">補充ライン</label>
+            <input type="number" step="1" min="0" id="tackle-threshold" placeholder="任意" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="tackle-memo">メモ（任意）</label>
+          <input type="text" id="tackle-memo" placeholder="例：強さ・巻き替え日・用途など" />
+        </div>
+
+        <div class="modal-inline-actions">
+          <button type="button" id="btn-delete-tackle" class="btn btn-danger hidden">削除</button>
+          <button type="submit" class="btn btn-primary">保存する</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -428,7 +578,7 @@
     </div>
   </div>
 
-  <!-- ボックス作成・編集モーダル -->
+  <!-- ボックス作成・編集モーダル（並び替え・空にする・削除を集約） -->
   <div id="box-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="box-modal-backdrop"></div>
     <div class="modal-sheet">
@@ -449,16 +599,26 @@
           </div>
           <div class="form-group">
             <label for="box-maxsize-input">限界サイズ(mm) <span class="req">*</span></label>
-            <input type="number" id="box-maxsize-input" min="10" max="500" value="140" required />
+            <input type="number" id="box-maxsize-input" min="10" max="500" value="120" required />
           </div>
         </div>
         <button type="submit" class="btn btn-primary btn-full">保存する</button>
       </form>
+      <div id="box-manage-actions" class="box-manage-actions hidden">
+        <div class="box-move-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-move-box-left">◀ 左へ移動</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-move-box-right">右へ移動 ▶</button>
+        </div>
+        <div class="box-move-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-box">一括で空にする</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-delete-box">ボックスを削除</button>
+        </div>
+      </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>
