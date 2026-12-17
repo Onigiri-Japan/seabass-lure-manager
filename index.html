@@ -27,30 +27,34 @@
         <input
           type="search"
           id="search-input"
-          placeholder="ルアー名・メーカー・ジャンルで検索"
+          placeholder="ルアー名・シリーズ・メーカーで検索"
           autocomplete="off"
         />
       </div>
       <div class="filter-row">
         <div class="chip-group" id="type-filters">
-          <button class="chip active" data-type="ALL">すべて</button>
-          <button class="chip" data-type="フローティング">F</button>
-          <button class="chip" data-type="シンキング">S</button>
-          <button class="chip" data-type="サスペンド">SP</button>
+          <button type="button" class="chip active" data-type="ALL">すべて</button>
+          <button type="button" class="chip" data-type="F">F</button>
+          <button type="button" class="chip" data-type="S">S</button>
+          <button type="button" class="chip" data-type="SP">SP</button>
+          <button type="button" class="chip" data-type="ワーム">ワーム</button>
         </div>
         <label class="toggle-lost" id="lost-toggle-wrap">
           <input type="checkbox" id="show-lost-toggle" checked />
           <span>ロスト(0)表示</span>
         </label>
       </div>
-      <div class="sort-row">
+      <div class="sort-row sort-row-3">
+        <select id="maker-filter" aria-label="メーカー絞り込み">
+          <option value="ALL">全メーカー</option>
+        </select>
         <select id="genre-filter" aria-label="ジャンル絞り込み">
           <option value="ALL">全ジャンル</option>
         </select>
         <select id="sort-select" aria-label="並び替え">
-          <option value="default">登録順</option>
-          <option value="genre">ジャンル順</option>
+          <option value="default">登録/シリーズ順</option>
           <option value="name">名前順</option>
+          <option value="genre">ジャンル順</option>
           <option value="sizeDesc">サイズ大→小</option>
           <option value="weightDesc">重量重→軽</option>
           <option value="stockDesc">所持数多い順</option>
@@ -62,7 +66,10 @@
   <main class="main-content">
     <!-- 一覧 / カタログタブ -->
     <section id="view-list" class="view active">
-      <div id="lure-count-bar" class="count-bar"></div>
+      <div class="count-bar-row">
+        <div id="lure-count-bar" class="count-bar"></div>
+        <button type="button" id="btn-collapse-all" class="btn-link hidden">すべて閉じる</button>
+      </div>
       <div id="lure-list" class="lure-list"></div>
     </section>
 
@@ -109,8 +116,12 @@
                   <label for="new-lure-type">タイプ</label>
                   <select id="new-lure-type">
                     <option value="フローティング">F</option>
+                    <option value="スローフローティング">SF</option>
                     <option value="シンキング">S</option>
+                    <option value="スローシンキング">SS</option>
+                    <option value="ファストシンキング">FS</option>
                     <option value="サスペンド">SP</option>
+                    <option value="ワーム">ワーム</option>
                   </select>
                 </div>
                 <div class="form-group">
@@ -257,7 +268,7 @@
       <div class="settings-card">
         <h2>個人データ管理（バックアップ / 復元）</h2>
         <p class="settings-note">
-          共通のルアーカタログとは別に、あなたの所持数・ボックス・釣果などの個人データだけがこのiPhoneに保存されています。
+          共通のルアーカタログとは別に、あなたの所持数・ボックス・釣果などの個人データだけがこの端末に保存されています。
         </p>
         <div class="settings-actions">
           <button id="btn-export-json" class="btn btn-primary">個人データ(JSON)をダウンロード</button>
@@ -335,9 +346,14 @@
           <div class="form-group">
             <label for="edit-lure-type">タイプ</label>
             <select id="edit-lure-type">
-              <option value="フローティング">F</option>
-              <option value="シンキング">S</option>
-              <option value="サスペンド">SP</option>
+              <option value="フローティング">フローティング (F)</option>
+              <option value="スローフローティング">スローフローティング (SF)</option>
+              <option value="シンキング">シンキング (S)</option>
+              <option value="スローシンキング">スローシンキング (SS)</option>
+              <option value="ファストシンキング">ファストシンキング (FS)</option>
+              <option value="サスペンド">サスペンド (SP)</option>
+              <option value="ワーム">ワーム (W)</option>
+              <option value="個別確認">個別確認</option>
             </select>
           </div>
           <div class="form-group">

@@ -1,4 +1,4 @@
-const CACHE_NAME = "seabass-lure-mgr-v10";
+const CACHE_NAME = "seabass-lure-mgr-v11";
 const ASSETS = [
   "./",
   "./index.html",

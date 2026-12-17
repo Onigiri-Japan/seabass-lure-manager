@@ -15,11 +15,12 @@ const STANDARD_GENRES = [
   "ワーム",
 ];
 
-let catalogData = { catalogVersion: 1, lures: [] };
+let catalogData = { catalogVersion: 2, lures: [] };
 let userData = null;
 
 let listMode = "mine"; // "mine" | "catalog"
 let currentTypeFilter = "ALL";
+let currentMakerFilter = "ALL";
 let currentGenreFilter = "ALL";
 let currentSort = "default";
 let searchQuery = "";
@@ -28,6 +29,7 @@ let purchaseMode = "existing";
 let activeBoxId = null;
 let boxAddGenreFilter = "ALL";
 let boxAddSearchQuery = "";
+const expandedSeriesIds = new Set();
 
 function createDefaultUserData() {
   return {
@@ -70,10 +72,8 @@ function migrateLegacyV1ToV2(v1) {
           range: l.range,
         };
       }
-      // 所持中、または個人編集・履歴があるもの、または初期からマイリストにいたものを保持
       migrated.ownedLures[l.id] = entry;
     } else {
-      // カタログ外の個人新規ルアー
       migrated.customLures.push({
         id: l.id,
         name: l.name,
@@ -104,9 +104,16 @@ async function loadCatalog() {
   try {
     const res = await fetch("./data/lure_catalog.json", { cache: "no-store" });
     if (res.ok) {
-      catalogData = await res.json();
-      localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogData));
-      return;
+      const fetched = await res.json();
+      if (fetched && Array.isArray(fetched.lures)) {
+        catalogData = fetched;
+        try {
+          localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogData));
+        } catch (storageErr) {
+          // 容量上限時はメモリのみ保持（SWキャッシュがオフラインを支える）
+        }
+        return;
+      }
     }
   } catch (e) {
     // オフライン時はキャッシュを利用
@@ -144,7 +151,6 @@ async function initApp() {
         saveUserData();
       }
     } else {
-      // 新規ユーザー（友人など）：所持0個からスタート
       userData = createDefaultUserData();
       saveUserData();
     }
@@ -161,44 +167,77 @@ async function initApp() {
     activeBoxId = userData.boxes[0].id;
   }
 
-  const catStatus = document.getElementById("catalog-status-text");
-  if (catStatus) {
-    catStatus.textContent = `共通カタログ：${catalogData.lures.length}種（Ver.${catalogData.catalogVersion || 1}） / 個人カスタム：${userData.customLures.length}種`;
-  }
-
+  updateCatalogStatusText();
   setDefaultDates();
   bindEvents();
   registerServiceWorker();
   renderAll();
 }
 
+function updateCatalogStatusText() {
+  const catStatus = document.getElementById("catalog-status-text");
+  if (!catStatus) return;
+  const seriesSet = new Set(catalogData.lures.map((l) => l.seriesId || l.name));
+  const makerSet = new Set(catalogData.lures.map((l) => l.maker).filter(Boolean));
+  catStatus.textContent = `共通カタログ：${makerSet.size}メーカー / ${seriesSet.size}シリーズ / ${catalogData.lures.length}モデル（Ver.${catalogData.catalogVersion || 1}） / 個人カスタム：${userData.customLures.length}種`;
+}
+
 function saveUserData() {
   localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(userData));
 }
 
+function isValidNumber(v) {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+function formatSize(lure) {
+  if (isValidNumber(lure.sizeMm)) return `${lure.sizeMm}mm`;
+  if (lure.sizeRaw) return lure.sizeRaw;
+  return "個別確認";
+}
+
+function formatWeight(lure) {
+  if (isValidNumber(lure.weightG)) return `${lure.weightG}g`;
+  if (lure.weightRaw) return lure.weightRaw;
+  return "個別確認";
+}
+
+function formatSizeWeight(lure) {
+  return `${formatSize(lure)} / ${formatWeight(lure)}`;
+}
+
 /* カタログ + 個人データを統合したリストを返す */
 function getMergedLures() {
+  const catalogIds = new Set(catalogData.lures.map((c) => c.id));
   const allBase = [...catalogData.lures, ...userData.customLures];
   return allBase.map((base) => {
     const owned = userData.ownedLures[base.id];
     const override = owned && owned.override ? owned.override : {};
+    const sizeMm = override.sizeMm !== undefined ? override.sizeMm : base.sizeMm;
+    const weightG = override.weightG !== undefined ? override.weightG : base.weightG;
     return {
       id: base.id,
+      seriesId: base.seriesId || base.id,
+      seriesName: base.seriesName || override.name || base.name,
+      modelLabel: base.modelLabel || "",
       name: override.name ?? base.name,
       maker: override.maker ?? base.maker,
       genre: override.genre ?? base.genre,
       type: override.type ?? base.type,
-      sizeMm: override.sizeMm ?? base.sizeMm,
-      weightG: override.weightG ?? base.weightG,
-      hookSize: override.hookSize ?? base.hookSize,
-      ringSize: override.ringSize ?? base.ringSize,
-      range: override.range ?? base.range,
+      sizeMm: isValidNumber(sizeMm) ? sizeMm : null,
+      sizeRaw: base.sizeRaw || (isValidNumber(sizeMm) ? String(sizeMm) : ""),
+      weightG: isValidNumber(weightG) ? weightG : null,
+      weightRaw: base.weightRaw || (isValidNumber(weightG) ? String(weightG) : ""),
+      hookSize: override.hookSize ?? base.hookSize ?? "個別確認",
+      ringSize: override.ringSize ?? base.ringSize ?? "個別確認",
+      range: override.range ?? base.range ?? "個別確認",
       specMemo: base.specMemo || "",
+      officialUrl: base.officialUrl || "",
       personalMemo: owned && owned.personalMemo !== undefined ? owned.personalMemo : "",
       memo: (owned && owned.personalMemo !== undefined ? owned.personalMemo : base.specMemo) || "",
       stock: owned ? Number(owned.stock) || 0 : 0,
       inMyList: Boolean(owned),
-      isCustom: !catalogData.lures.some((c) => c.id === base.id),
+      isCustom: !catalogIds.has(base.id),
     };
   });
 }
@@ -285,6 +324,11 @@ function bindEvents() {
     renderList();
   });
 
+  document.getElementById("maker-filter").addEventListener("change", (e) => {
+    currentMakerFilter = e.target.value;
+    renderList();
+  });
+
   document.getElementById("genre-filter").addEventListener("change", (e) => {
     currentGenreFilter = e.target.value;
     renderList();
@@ -292,6 +336,11 @@ function bindEvents() {
 
   document.getElementById("sort-select").addEventListener("change", (e) => {
     currentSort = e.target.value;
+    renderList();
+  });
+
+  document.getElementById("btn-collapse-all").addEventListener("click", () => {
+    expandedSeriesIds.clear();
     renderList();
   });
 
@@ -352,6 +401,7 @@ function switchTab(tab) {
     renderBoxes();
   } else if (tab === "settings") {
     document.getElementById("view-settings").classList.add("active");
+    updateCatalogStatusText();
   }
 }
 
@@ -382,12 +432,14 @@ function setPurchaseMode(mode) {
 
 function renderAll() {
   renderSummaryBadge();
+  renderMakerOptions();
   renderGenreOptions();
   renderNewLureGenreSelect();
   renderList();
   renderStockForms();
   renderHistory();
   renderBoxes();
+  updateCatalogStatusText();
 }
 
 function renderSummaryBadge() {
@@ -402,16 +454,41 @@ function getAllGenres() {
   return [...new Set([...STANDARD_GENRES, ...merged.map((l) => l.genre)])].filter(Boolean);
 }
 
+function getAllMakers() {
+  const merged = getMergedLures();
+  return [...new Set(merged.map((l) => l.maker).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, "ja")
+  );
+}
+
+function renderMakerOptions() {
+  const select = document.getElementById("maker-filter");
+  if (!select) return;
+  const prev = currentMakerFilter;
+  const makers = getAllMakers();
+  select.innerHTML =
+    `<option value="ALL">全メーカー (${makers.length})</option>` +
+    makers.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+  if (prev === "ALL" || makers.includes(prev)) {
+    select.value = prev;
+  } else {
+    currentMakerFilter = "ALL";
+    select.value = "ALL";
+  }
+}
+
 function renderGenreOptions() {
   const select = document.getElementById("genre-filter");
-  const prev = select.value;
+  const prev = currentGenreFilter;
   const genres = getAllGenres();
-  select.innerHTML = `<option value="ALL">全ジャンル (${genres.length})</option>` +
+  select.innerHTML =
+    `<option value="ALL">全ジャンル (${genres.length})</option>` +
     genres.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
   if (prev === "ALL" || genres.includes(prev)) {
     select.value = prev;
   } else {
     currentGenreFilter = "ALL";
+    select.value = "ALL";
   }
 }
 
@@ -421,124 +498,372 @@ function renderNewLureGenreSelect() {
   sel.innerHTML = STANDARD_GENRES.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
 }
 
+function matchesTypeFilter(lureType, filter) {
+  if (filter === "ALL") return true;
+  if (filter === "F") return lureType === "フローティング" || lureType === "スローフローティング";
+  if (filter === "S") {
+    return (
+      lureType === "シンキング" ||
+      lureType === "スローシンキング" ||
+      lureType === "ファストシンキング"
+    );
+  }
+  if (filter === "SP") return lureType === "サスペンド";
+  if (filter === "ワーム") return lureType === "ワーム";
+  return lureType === filter;
+}
+
 function getTypeShort(typeStr) {
   if (typeStr === "フローティング") return { label: "F", cls: "f" };
+  if (typeStr === "スローフローティング") return { label: "SF", cls: "sf" };
   if (typeStr === "シンキング") return { label: "S", cls: "s" };
+  if (typeStr === "スローシンキング") return { label: "SS", cls: "ss" };
+  if (typeStr === "ファストシンキング") return { label: "FS", cls: "fs" };
   if (typeStr === "サスペンド") return { label: "SP", cls: "sp" };
-  return { label: typeStr, cls: "" };
+  if (typeStr === "ワーム") return { label: "W", cls: "w" };
+  if (typeStr === "個別確認") return { label: "?", cls: "" };
+  return { label: typeStr || "-", cls: "" };
+}
+
+function hasAnyUserReference(lureId) {
+  if (userData.catchLogs.some((c) => c.lureId === lureId)) return true;
+  if (userData.purchaseHistory.some((p) => p.lureId === lureId)) return true;
+  if (userData.lostHistory.some((h) => h.lureId === lureId)) return true;
+  if (userData.boxes.some((b) => (b.items || []).some((i) => i.lureId === lureId))) return true;
+  return false;
+}
+
+function adjustCatalogStock(lureId, delta) {
+  const lure = findMergedLure(lureId);
+  if (!lure) return;
+
+  const current = userData.ownedLures[lureId];
+  const prevStock = current ? Number(current.stock) || 0 : 0;
+  const nextStock = Math.max(0, prevStock + delta);
+
+  if (delta > 0) {
+    if (!current) {
+      userData.ownedLures[lureId] = { stock: nextStock };
+    } else {
+      current.stock = nextStock;
+    }
+    showToast(`${lure.name} を所持登録（所持 ${nextStock}個）`);
+  } else if (delta < 0) {
+    if (!current) return;
+    if (nextStock === 0) {
+      if (hasAnyUserReference(lureId)) {
+        current.stock = 0;
+        showToast(`${lure.name} を所持 0個 に更新しました`);
+      } else {
+        delete userData.ownedLures[lureId];
+        showToast(`${lure.name} をマイリストから外しました`);
+      }
+    } else {
+      current.stock = nextStock;
+      showToast(`${lure.name} の所持数を ${nextStock}個 に変更しました`);
+    }
+  }
+
+  saveUserData();
+  renderSummaryBadge();
+  renderList();
+  renderStockForms();
+  renderBoxes();
+  updateCatalogStatusText();
 }
 
 function pickCatalogLure(lureId) {
-  const lure = findMergedLure(lureId);
-  if (!lure) return;
-  if (!userData.ownedLures[lureId]) {
-    userData.ownedLures[lureId] = { stock: 1 };
-  } else {
-    userData.ownedLures[lureId].stock = (Number(userData.ownedLures[lureId].stock) || 0) + 1;
+  adjustCatalogStock(lureId, 1);
+}
+
+function filterLures(allLures) {
+  return allLures.filter((lure) => {
+    if (listMode === "mine") {
+      if (!lure.inMyList) return false;
+      if (!showLost && lure.stock === 0) return false;
+    }
+    if (!matchesTypeFilter(lure.type, currentTypeFilter)) return false;
+    if (currentMakerFilter !== "ALL" && lure.maker !== currentMakerFilter) return false;
+    if (currentGenreFilter !== "ALL" && lure.genre !== currentGenreFilter) return false;
+    if (searchQuery) {
+      const target = `${lure.name} ${lure.seriesName} ${lure.modelLabel} ${lure.maker} ${lure.genre}`.toLowerCase();
+      if (!target.includes(searchQuery)) return false;
+    }
+    return true;
+  });
+}
+
+function sortLures(arr) {
+  const copy = [...arr];
+  if (currentSort === "genre") {
+    return copy.sort((a, b) => a.genre.localeCompare(b.genre, "ja") || a.name.localeCompare(b.name, "ja"));
   }
-  saveUserData();
-  renderAll();
-  showToast(`${lure.name} をマイリストに追加（所持 ${userData.ownedLures[lureId].stock}個）`);
+  if (currentSort === "name") {
+    return copy.sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  }
+  if (currentSort === "sizeDesc") {
+    return copy.sort((a, b) => (b.sizeMm ?? -1) - (a.sizeMm ?? -1));
+  }
+  if (currentSort === "weightDesc") {
+    return copy.sort((a, b) => (b.weightG ?? -1) - (a.weightG ?? -1));
+  }
+  if (currentSort === "stockDesc") {
+    return copy.sort((a, b) => b.stock - a.stock || a.name.localeCompare(b.name, "ja"));
+  }
+  return copy;
 }
 
 function renderList() {
   renderSummaryBadge();
 
   const allLures = getMergedLures();
-  let filtered = allLures.filter((lure) => {
-    if (listMode === "mine") {
-      if (!lure.inMyList) return false;
-      if (!showLost && lure.stock === 0) return false;
-    }
-    if (currentTypeFilter !== "ALL" && lure.type !== currentTypeFilter) return false;
-    if (currentGenreFilter !== "ALL" && lure.genre !== currentGenreFilter) return false;
-    if (searchQuery) {
-      const target = `${lure.name} ${lure.maker} ${lure.genre}`.toLowerCase();
-      if (!target.includes(searchQuery)) return false;
-    }
-    return true;
-  });
-
-  if (currentSort === "genre") {
-    filtered = [...filtered].sort((a, b) => a.genre.localeCompare(b.genre, "ja") || a.name.localeCompare(b.name, "ja"));
-  } else if (currentSort === "name") {
-    filtered = [...filtered].sort((a, b) => a.name.localeCompare(b.name, "ja"));
-  } else if (currentSort === "sizeDesc") {
-    filtered = [...filtered].sort((a, b) => b.sizeMm - a.sizeMm);
-  } else if (currentSort === "weightDesc") {
-    filtered = [...filtered].sort((a, b) => b.weightG - a.weightG);
-  } else if (currentSort === "stockDesc") {
-    filtered = [...filtered].sort((a, b) => b.stock - a.stock);
-  }
-
-  document.getElementById("lure-count-bar").textContent =
-    listMode === "mine"
-      ? `マイリスト：${filtered.length} 件表示中`
-      : `共通カタログ：${filtered.length} 件表示中（タップで所持追加）`;
-
+  const filtered = filterLures(allLures);
+  const collapseBtn = document.getElementById("btn-collapse-all");
   const listEl = document.getElementById("lure-list");
   listEl.innerHTML = "";
 
-  if (filtered.length === 0 && listMode === "mine") {
+  if (listMode === "catalog") {
+    renderCatalogSeriesList(filtered, listEl, collapseBtn);
+  } else {
+    collapseBtn.classList.add("hidden");
+    renderMyFlatList(sortLures(filtered), listEl);
+  }
+}
+
+function renderMyFlatList(filtered, listEl) {
+  document.getElementById("lure-count-bar").textContent = `マイリスト：${filtered.length} 件表示中`;
+
+  if (filtered.length === 0) {
     listEl.innerHTML = `
       <div class="empty-guide">
-        マイリストにまだルアーがありません。<br>
-        上の「<strong>カタログから追加</strong>」から持っているルアーを登録しましょう！
+        条件に一致するルアーがありません。<br>
+        上の「<strong>カタログから追加</strong>」からシリーズを選んで登録できます。
       </div>
     `;
     return;
   }
 
+  const frag = document.createDocumentFragment();
   filtered.forEach((lure) => {
     const card = document.createElement("div");
-    const isLostInMine = listMode === "mine" && lure.stock === 0;
+    const isLostInMine = lure.stock === 0;
     card.className = `lure-card${isLostInMine ? " is-lost" : ""}`;
     const typeInfo = getTypeShort(lure.type);
     const catchCount = userData.catchLogs.filter((c) => c.lureId === lure.id).length;
     const catchBadge = catchCount > 0 ? `<span class="catch-badge">釣果 ${catchCount}</span>` : "";
 
-    let rightActionHtml = "";
-    if (listMode === "mine") {
-      rightActionHtml = `
-        <div class="stock-pill${lure.stock === 0 ? " zero" : ""}">
-          ${lure.stock === 0 ? "ロスト(0)" : `所持 ${lure.stock}`}
-        </div>
-      `;
-    } else {
-      rightActionHtml = `
-        <button type="button" class="pick-btn${lure.stock > 0 ? " owned" : ""}" data-pick-id="${lure.id}">
-          ${lure.stock > 0 ? `所持 ${lure.stock} (＋1)` : "＋ 所持に追加"}
-        </button>
-      `;
-    }
-
     card.innerHTML = `
       <div class="card-top">
         <div class="lure-name">${escapeHtml(lure.name)}</div>
-        ${rightActionHtml}
+        <div class="stock-pill${lure.stock === 0 ? " zero" : ""}">
+          ${lure.stock === 0 ? "ロスト(0)" : `所持 ${lure.stock}`}
+        </div>
       </div>
       <div class="card-meta">
-        <span class="type-tag ${typeInfo.cls}">${typeInfo.label}</span>
+        <span class="type-tag ${typeInfo.cls}">${escapeHtml(typeInfo.label)}</span>
         <span>${escapeHtml(lure.maker)}</span>
         <span>•</span>
-        <span>${lure.sizeMm}mm / ${lure.weightG}g</span>
+        <span>${escapeHtml(formatSizeWeight(lure))}</span>
         <span>•</span>
         <span>${escapeHtml(lure.genre)}</span>
         ${catchBadge}
       </div>
     `;
 
-    card.addEventListener("click", (e) => {
-      const pickBtn = e.target.closest("[data-pick-id]");
-      if (pickBtn) {
-        e.stopPropagation();
-        pickCatalogLure(pickBtn.dataset.pickId);
-        return;
-      }
-      openModal(lure);
-    });
-    listEl.appendChild(card);
+    card.addEventListener("click", () => openModal(lure));
+    frag.appendChild(card);
   });
+  listEl.appendChild(frag);
+}
+
+function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
+  // 親シリーズIDごとにグルーピング
+  const groupMap = new Map();
+  filtered.forEach((lure) => {
+    const key = lure.seriesId || `${lure.maker}::${lure.seriesName}`;
+    if (!groupMap.has(key)) {
+      groupMap.set(key, {
+        key,
+        seriesName: lure.seriesName || lure.name,
+        maker: lure.maker,
+        genres: new Set(),
+        variants: [],
+      });
+    }
+    const g = groupMap.get(key);
+    if (lure.genre) g.genres.add(lure.genre);
+    g.variants.push(lure);
+  });
+
+  let groups = Array.from(groupMap.values());
+
+  // グループ内バリエーション並び替え
+  groups.forEach((g) => {
+    if (currentSort === "default") {
+      g.variants.sort((a, b) => (a.sizeMm ?? 9999) - (b.sizeMm ?? 9999) || a.name.localeCompare(b.name, "ja"));
+    } else {
+      g.variants = sortLures(g.variants);
+    }
+    g.ownedModelCount = g.variants.filter((v) => v.stock > 0).length;
+    g.ownedTotalStock = g.variants.reduce((sum, v) => sum + v.stock, 0);
+    g.maxSize = g.variants.reduce((mx, v) => Math.max(mx, v.sizeMm ?? -1), -1);
+    g.maxWeight = g.variants.reduce((mx, v) => Math.max(mx, v.weightG ?? -1), -1);
+  });
+
+  // 親シリーズ並び替え
+  if (currentSort === "name") {
+    groups.sort((a, b) => a.seriesName.localeCompare(b.seriesName, "ja"));
+  } else if (currentSort === "genre") {
+    groups.sort((a, b) => {
+      const ga = [...a.genres][0] || "";
+      const gb = [...b.genres][0] || "";
+      return ga.localeCompare(gb, "ja") || a.seriesName.localeCompare(b.seriesName, "ja");
+    });
+  } else if (currentSort === "sizeDesc") {
+    groups.sort((a, b) => b.maxSize - a.maxSize);
+  } else if (currentSort === "weightDesc") {
+    groups.sort((a, b) => b.maxWeight - a.maxWeight);
+  } else if (currentSort === "stockDesc") {
+    groups.sort((a, b) => b.ownedTotalStock - a.ownedTotalStock || a.seriesName.localeCompare(b.seriesName, "ja"));
+  } else {
+    groups.sort((a, b) => a.maker.localeCompare(b.maker, "ja") || a.seriesName.localeCompare(b.seriesName, "ja"));
+  }
+
+  const autoExpandSearch = Boolean(searchQuery) && groups.length > 0 && groups.length <= 5;
+  collapseBtn.classList.toggle("hidden", expandedSeriesIds.size === 0);
+
+  document.getElementById("lure-count-bar").textContent =
+    `カタログ：${groups.length}シリーズ / ${filtered.length}モデル（タップで展開）`;
+
+  if (groups.length === 0) {
+    listEl.innerHTML = `
+      <div class="empty-guide">
+        該当するルアーが見つかりません。<br>
+        メーカー・ジャンル・キーワードを調整してみてください。
+      </div>
+    `;
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  groups.forEach((group) => {
+    const isExpanded = autoExpandSearch || expandedSeriesIds.has(group.key);
+    const card = document.createElement("div");
+    card.className = `series-card${isExpanded ? " expanded" : ""}`;
+
+    const genreText = [...group.genres].slice(0, 2).join(" / ");
+    const ownedBadgeHtml =
+      group.ownedModelCount > 0
+        ? `<span class="series-owned-badge">所持 ${group.ownedTotalStock}</span>`
+        : "";
+
+    let variantsHtml = "";
+    if (isExpanded) {
+      variantsHtml =
+        `<div class="series-variants">` +
+        group.variants
+          .map((v) => {
+            const typeInfo = getTypeShort(v.type);
+            const modelTitle = v.modelLabel || v.name;
+            const rangePart = v.range && v.range !== "個別確認" ? `<span>${escapeHtml(v.range)}</span>` : "";
+            const actionHtml =
+              v.stock > 0
+                ? `
+                  <div class="variant-stepper" data-stop-detail="1">
+                    <button type="button" class="v-step-btn" data-v-dec="${escapeHtml(v.id)}" aria-label="1つ減らす">－</button>
+                    <span class="v-step-qty">${v.stock}</span>
+                    <button type="button" class="v-step-btn" data-v-inc="${escapeHtml(v.id)}" aria-label="1つ増やす">＋</button>
+                  </div>
+                `
+                : `<button type="button" class="pick-btn" data-pick-id="${escapeHtml(v.id)}">＋ 登録</button>`;
+
+            return `
+              <div class="variant-row" data-detail-id="${escapeHtml(v.id)}">
+                <div class="variant-info">
+                  <div class="variant-model">
+                    <span class="type-tag ${typeInfo.cls}">${escapeHtml(typeInfo.label)}</span>
+                    <span>${escapeHtml(modelTitle)}</span>
+                  </div>
+                  <div class="variant-spec">
+                    <span>${escapeHtml(formatSizeWeight(v))}</span>
+                    ${rangePart}
+                  </div>
+                </div>
+                <div class="variant-actions">${actionHtml}</div>
+              </div>
+            `;
+          })
+          .join("") +
+        `</div>`;
+    }
+
+    card.innerHTML = `
+      <button type="button" class="series-header" data-series-toggle="${escapeHtml(group.key)}">
+        <div class="series-main">
+          <div class="series-title-row">
+            <span class="series-name">${escapeHtml(group.seriesName)}</span>
+          </div>
+          <div class="series-meta">
+            <span>${escapeHtml(group.maker)}</span>
+            <span>•</span>
+            <span>${escapeHtml(genreText)}</span>
+          </div>
+        </div>
+        <div class="series-right">
+          ${ownedBadgeHtml}
+          <span class="series-count-badge">${group.variants.length}モデル</span>
+          <span class="series-chevron">▸</span>
+        </div>
+      </button>
+      ${variantsHtml}
+    `;
+
+    const headerBtn = card.querySelector("[data-series-toggle]");
+    headerBtn.addEventListener("click", () => {
+      if (expandedSeriesIds.has(group.key)) {
+        expandedSeriesIds.delete(group.key);
+      } else {
+        expandedSeriesIds.add(group.key);
+      }
+      renderList();
+    });
+
+    card.querySelectorAll("[data-pick-id]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        expandedSeriesIds.add(group.key);
+        adjustCatalogStock(btn.dataset.pickId, 1);
+      });
+    });
+
+    card.querySelectorAll("[data-v-inc]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        expandedSeriesIds.add(group.key);
+        adjustCatalogStock(btn.dataset.vInc, 1);
+      });
+    });
+
+    card.querySelectorAll("[data-v-dec]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        expandedSeriesIds.add(group.key);
+        adjustCatalogStock(btn.dataset.vDec, -1);
+      });
+    });
+
+    card.querySelectorAll("[data-detail-id]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("[data-stop-detail]") || e.target.closest("button")) return;
+        const targetLure = findMergedLure(row.dataset.detailId);
+        if (targetLure) openModal(targetLure);
+      });
+    });
+
+    frag.appendChild(card);
+  });
+
+  listEl.appendChild(frag);
 }
 
 function renderStockForms() {
@@ -551,14 +876,18 @@ function renderStockForms() {
 
   const merged = getMergedLures().sort((a, b) => a.name.localeCompare(b.name, "ja"));
 
-  purchaseSelect.innerHTML = merged
-    .map((l) => `<option value="${l.id}">${escapeHtml(l.name)}（所持 ${l.stock}個）</option>`)
+  // 購入先は所持中を先頭にして選びやすくする
+  const purchaseSorted = [
+    ...merged.filter((l) => l.inMyList),
+    ...merged.filter((l) => !l.inMyList),
+  ];
+  purchaseSelect.innerHTML = purchaseSorted
+    .map((l) => `<option value="${l.id}">${escapeHtml(l.maker)} / ${escapeHtml(l.name)}（所持 ${l.stock}）</option>`)
     .join("");
   if (prevPurchaseVal && merged.some((l) => l.id === prevPurchaseVal)) {
     purchaseSelect.value = prevPurchaseVal;
   }
 
-  // 釣果記録はマイリスト優先、なければ全カタログ
   const catchCandidates = merged.filter((l) => l.inMyList);
   const catchList = catchCandidates.length > 0 ? catchCandidates : merged;
   catchSelect.innerHTML = catchList
@@ -608,19 +937,27 @@ function handlePurchaseSubmit(e) {
     const genre = document.getElementById("new-lure-genre").value;
     if (!name || !maker || !genre) return;
 
+    const sizeVal = parseFloat(document.getElementById("new-lure-size").value);
+    const weightVal = parseFloat(document.getElementById("new-lure-weight").value);
+
     targetId = `custom_${Date.now().toString(36)}`;
     targetName = name;
     userData.customLures.unshift({
       id: targetId,
+      seriesId: targetId,
+      seriesName: name,
+      modelLabel: "",
       name,
       maker,
       genre,
       type: document.getElementById("new-lure-type").value,
-      sizeMm: parseFloat(document.getElementById("new-lure-size").value) || 0,
-      weightG: parseFloat(document.getElementById("new-lure-weight").value) || 0,
-      hookSize: document.getElementById("new-lure-hook").value.trim() || "-",
-      ringSize: document.getElementById("new-lure-ring").value.trim() || "-",
-      range: document.getElementById("new-lure-range").value.trim() || "-",
+      sizeMm: Number.isFinite(sizeVal) ? sizeVal : null,
+      sizeRaw: Number.isFinite(sizeVal) ? String(sizeVal) : "個別確認",
+      weightG: Number.isFinite(weightVal) ? weightVal : null,
+      weightRaw: Number.isFinite(weightVal) ? String(weightVal) : "個別確認",
+      hookSize: document.getElementById("new-lure-hook").value.trim() || "個別確認",
+      ringSize: document.getElementById("new-lure-ring").value.trim() || "個別確認",
+      range: document.getElementById("new-lure-range").value.trim() || "個別確認",
       specMemo: "",
     });
     userData.ownedLures[targetId] = { stock: qty };
@@ -811,10 +1148,10 @@ function classifyRange(rangeStr) {
   if (s.includes("ボトム") || s.includes("1.8m") || s.includes("2m") || s.includes("オールレンジ")) {
     return "ディープ・ボトム";
   }
-  if (s.includes("100cm") || s.includes("120cm") || s.includes("150cm") || s.includes("1.5m")) {
+  if (s.includes("100cm") || s.includes("120cm") || s.includes("150cm") || s.includes("1.5m") || s.includes("1.0m") || s.includes("1.2m")) {
     return "ミドル (80〜150cm)";
   }
-  if (s.includes("60cm") || s.includes("80cm") || s.includes("20cm〜")) {
+  if (s.includes("60cm") || s.includes("80cm") || s.includes("20cm〜") || s.includes("0.8m")) {
     return "シャロー (〜80cm)";
   }
   return "表層・直下 (〜50cm)";
@@ -841,9 +1178,9 @@ function getBoxCandidateOptionsHtml(box) {
     .map((l) => {
       const otherBox = findOtherBoxForLure(l.id, box.id);
       const inThisBox = (box.items || []).find((i) => i.lureId === l.id);
-      const overSize = l.sizeMm > box.maxSizeMm;
+      const overSize = isValidNumber(l.sizeMm) && l.sizeMm > box.maxSizeMm;
 
-      let note = `${l.sizeMm}mm/${l.weightG}g 所持${l.stock}`;
+      let note = `${formatSizeWeight(l)} 所持${l.stock}`;
       let disabled = false;
 
       if (overSize) {
@@ -925,9 +1262,17 @@ function renderBoxes() {
     if (!lure) return;
     resolvedItems.push({ item, lure });
     totalCount += item.qty;
-    totalWeight += (lure.weightG || 0) * item.qty;
-    if (typeCounts[lure.type] !== undefined) {
-      typeCounts[lure.type] += item.qty;
+    totalWeight += (isValidNumber(lure.weightG) ? lure.weightG : 0) * item.qty;
+    if (lure.type === "フローティング" || lure.type === "スローフローティング") {
+      typeCounts["フローティング"] += item.qty;
+    } else if (
+      lure.type === "シンキング" ||
+      lure.type === "スローシンキング" ||
+      lure.type === "ファストシンキング"
+    ) {
+      typeCounts["シンキング"] += item.qty;
+    } else if (lure.type === "サスペンド") {
+      typeCounts["サスペンド"] += item.qty;
     }
     const rCat = classifyRange(lure.range);
     rangeCounts[rCat] = (rangeCounts[rCat] || 0) + item.qty;
@@ -974,7 +1319,7 @@ function renderBoxes() {
               <div class="box-item-info">
                 <div class="box-item-name">${escapeHtml(lure.name)}</div>
                 <div class="box-item-sub">
-                  ${lure.sizeMm}mm / ${lure.weightG}g ・ ${escapeHtml(lure.range)}（所持${lure.stock}）
+                  ${escapeHtml(formatSizeWeight(lure))} ・ ${escapeHtml(lure.range)}（所持${lure.stock}）
                 </div>
               </div>
               <div class="qty-stepper">
@@ -988,9 +1333,13 @@ function renderBoxes() {
         .join("")
     : `<div class="empty-text">このボックスにはまだルアーが入っていません。</div>`;
 
-  const genreOpts = `<option value="ALL">全ジャンル</option>` +
+  const genreOpts =
+    `<option value="ALL">全ジャンル</option>` +
     getAllGenres()
-      .map((g) => `<option value="${escapeHtml(g)}"${boxAddGenreFilter === g ? " selected" : ""}>${escapeHtml(g)}</option>`)
+      .map(
+        (g) =>
+          `<option value="${escapeHtml(g)}"${boxAddGenreFilter === g ? " selected" : ""}>${escapeHtml(g)}</option>`
+      )
       .join("");
 
   contentEl.innerHTML = `
@@ -1103,7 +1452,7 @@ function changeBoxItemQty(boxId, lureId, delta) {
       showToast(`${box.name} の枠がいっぱいです`);
       return false;
     }
-    if (lure.sizeMm > box.maxSizeMm) {
+    if (isValidNumber(lure.sizeMm) && lure.sizeMm > box.maxSizeMm) {
       showToast(`${box.name} のサイズ上限(${box.maxSizeMm}mm)を超えています`);
       return false;
     }
@@ -1191,6 +1540,14 @@ function deleteBox(box) {
   showToast(`${box.name} を削除しました`);
 }
 
+function formatSpecTextHtml(val) {
+  const s = String(val || "個別確認");
+  if (s.startsWith("推定:") || s.startsWith("推定：")) {
+    return `<span class="spec-estimated">${escapeHtml(s)}</span>`;
+  }
+  return escapeHtml(s);
+}
+
 /* ===== 詳細モーダル ===== */
 function openModal(lure) {
   const assignedBox = userData.boxes.find((b) => (b.items || []).some((i) => i.lureId === lure.id));
@@ -1202,7 +1559,7 @@ function openModal(lure) {
       .map((b) => {
         const used = getBoxUsedSlots(b);
         const other = findOtherBoxForLure(lure.id, b.id);
-        const overSize = lure.sizeMm > b.maxSizeMm;
+        const overSize = isValidNumber(lure.sizeMm) && lure.sizeMm > b.maxSizeMm;
         const inThis = (b.items || []).find((i) => i.lureId === lure.id);
         let note = `残${Math.max(0, b.maxSlots - used)}枠`;
         let disabled = false;
@@ -1249,8 +1606,19 @@ function openModal(lure) {
     `
     : "";
 
+  const officialUrlHtml =
+    lure.officialUrl && /^https?:\/\//.test(lure.officialUrl)
+      ? `<div class="official-link-row"><a class="official-link-btn" href="${escapeHtml(lure.officialUrl)}" target="_blank" rel="noopener noreferrer">公式製品ページを開く ↗</a></div>`
+      : "";
+
+  const seriesSubHtml =
+    lure.seriesName && lure.seriesName !== lure.name
+      ? `<div class="modal-sub-series">シリーズ：${escapeHtml(lure.seriesName)}</div>`
+      : "";
+
   document.getElementById("modal-title").textContent = lure.name;
   document.getElementById("modal-body").innerHTML = `
+    ${seriesSubHtml}
     <div style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:8px;">
       ${lure.stock === 0 ? `<button type="button" class="btn btn-primary btn-sm" id="modal-btn-pick">＋ マイリストに追加</button>` : ""}
       <button type="button" class="btn btn-secondary btn-sm" id="modal-btn-edit-spec">✏️ スペックを編集</button>
@@ -1260,12 +1628,13 @@ function openModal(lure) {
       <div class="spec-item"><div class="spec-label">所持数 / 編成先</div><div class="spec-value">${lure.stock} 個 (${escapeHtml(boxText)})</div></div>
       <div class="spec-item"><div class="spec-label">ジャンル</div><div class="spec-value">${escapeHtml(lure.genre)}</div></div>
       <div class="spec-item"><div class="spec-label">タイプ（浮力）</div><div class="spec-value">${escapeHtml(lure.type)}</div></div>
-      <div class="spec-item"><div class="spec-label">サイズ / 重量</div><div class="spec-value">${lure.sizeMm}mm / ${lure.weightG}g</div></div>
-      <div class="spec-item"><div class="spec-label">推定レンジ</div><div class="spec-value">${escapeHtml(lure.range)}</div></div>
-      <div class="spec-item"><div class="spec-label">フックサイズ</div><div class="spec-value">${escapeHtml(lure.hookSize)}</div></div>
-      <div class="spec-item"><div class="spec-label">リングサイズ</div><div class="spec-value">${escapeHtml(lure.ringSize)}</div></div>
+      <div class="spec-item"><div class="spec-label">サイズ / 重量</div><div class="spec-value">${escapeHtml(formatSizeWeight(lure))}</div></div>
+      <div class="spec-item"><div class="spec-label">レンジ</div><div class="spec-value">${formatSpecTextHtml(lure.range)}</div></div>
+      <div class="spec-item"><div class="spec-label">フックサイズ</div><div class="spec-value">${formatSpecTextHtml(lure.hookSize)}</div></div>
+      <div class="spec-item"><div class="spec-label">リングサイズ</div><div class="spec-value">${formatSpecTextHtml(lure.ringSize)}</div></div>
     </div>
     <div class="memo-box">${escapeHtml(lure.memo || "メモなし")}</div>
+    ${officialUrlHtml}
     ${catchLogsHtml}
     ${boxAssignHtml}
     <div class="modal-actions">
@@ -1346,9 +1715,16 @@ function openEditLureModal(lure) {
     .join("");
   genreSel.value = lure.genre || STANDARD_GENRES[0];
 
-  document.getElementById("edit-lure-type").value = lure.type || "フローティング";
-  document.getElementById("edit-lure-size").value = lure.sizeMm ?? "";
-  document.getElementById("edit-lure-weight").value = lure.weightG ?? "";
+  const typeSel = document.getElementById("edit-lure-type");
+  const typeVal = lure.type || "フローティング";
+  if ([...typeSel.options].some((o) => o.value === typeVal)) {
+    typeSel.value = typeVal;
+  } else {
+    typeSel.value = "フローティング";
+  }
+
+  document.getElementById("edit-lure-size").value = isValidNumber(lure.sizeMm) ? lure.sizeMm : "";
+  document.getElementById("edit-lure-weight").value = isValidNumber(lure.weightG) ? lure.weightG : "";
   document.getElementById("edit-lure-range").value = lure.range || "";
   document.getElementById("edit-lure-hook").value = lure.hookSize || "";
   document.getElementById("edit-lure-ring").value = lure.ringSize || "";
@@ -1371,11 +1747,13 @@ function handleEditLureSubmit(e) {
   const newMaker = document.getElementById("edit-lure-maker").value.trim() || lure.maker;
   const newGenre = document.getElementById("edit-lure-genre").value;
   const newType = document.getElementById("edit-lure-type").value;
-  const newSize = parseFloat(document.getElementById("edit-lure-size").value) || 0;
-  const newWeight = parseFloat(document.getElementById("edit-lure-weight").value) || 0;
-  const newRange = document.getElementById("edit-lure-range").value.trim() || "-";
-  const newHook = document.getElementById("edit-lure-hook").value.trim() || "-";
-  const newRing = document.getElementById("edit-lure-ring").value.trim() || "-";
+  const sizeStr = document.getElementById("edit-lure-size").value.trim();
+  const weightStr = document.getElementById("edit-lure-weight").value.trim();
+  const newSize = sizeStr !== "" ? parseFloat(sizeStr) : null;
+  const newWeight = weightStr !== "" ? parseFloat(weightStr) : null;
+  const newRange = document.getElementById("edit-lure-range").value.trim() || "個別確認";
+  const newHook = document.getElementById("edit-lure-hook").value.trim() || "個別確認";
+  const newRing = document.getElementById("edit-lure-ring").value.trim() || "個別確認";
   const newMemo = document.getElementById("edit-lure-memo").value.trim();
 
   if (!userData.ownedLures[id]) {
@@ -1387,8 +1765,8 @@ function handleEditLureSubmit(e) {
     maker: newMaker,
     genre: newGenre,
     type: newType,
-    sizeMm: newSize,
-    weightG: newWeight,
+    sizeMm: Number.isFinite(newSize) ? newSize : null,
+    weightG: Number.isFinite(newWeight) ? newWeight : null,
     range: newRange,
     hookSize: newHook,
     ringSize: newRing,
@@ -1426,6 +1804,8 @@ function csvCell(val) {
 function exportCsv() {
   const headers = [
     "ID",
+    "シリーズ名",
+    "モデル表記",
     "ルアー名",
     "メーカー",
     "ジャンル",
@@ -1434,19 +1814,21 @@ function exportCsv() {
     "重量(g)",
     "フックサイズ",
     "リングサイズ",
-    "推定レンジ",
+    "レンジ",
     "所持数",
     "メモ",
   ];
   const targetLures = getMergedLures().filter((l) => l.inMyList);
   const rows = targetLures.map((l) => [
     l.id,
+    l.seriesName,
+    l.modelLabel,
     l.name,
     l.maker,
     l.genre,
     l.type,
-    l.sizeMm,
-    l.weightG,
+    isValidNumber(l.sizeMm) ? l.sizeMm : l.sizeRaw,
+    isValidNumber(l.weightG) ? l.weightG : l.weightRaw,
     l.hookSize,
     l.ringSize,
     l.range,
@@ -1455,7 +1837,7 @@ function exportCsv() {
   ]);
 
   const csvContent =
-    "﻿" +
+    "\uFEFF" +
     [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
 
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -1478,7 +1860,6 @@ function handleImportJson(e) {
     try {
       const parsed = JSON.parse(reader.result);
       if (parsed && parsed.ownedLures && typeof parsed.ownedLures === "object") {
-        // 新形式 v2
         if (!confirm("個人データバックアップを復元しますか？\n現在のデータは上書きされます。")) return;
         userData = {
           dataVersion: parsed.dataVersion || 2,
@@ -1490,7 +1871,6 @@ function handleImportJson(e) {
           boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
         };
       } else if (parsed && Array.isArray(parsed.lures)) {
-        // 旧形式 v1 バックアップにも対応
         if (!confirm(`旧形式バックアップ（${parsed.lures.length}件）を新形式へ変換して復元しますか？`)) return;
         userData = migrateLegacyV1ToV2(parsed);
       } else {
