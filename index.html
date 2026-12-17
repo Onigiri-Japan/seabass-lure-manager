@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="LureMgr" />
   <meta name="theme-color" content="#0f172a" />
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
-  <link rel="stylesheet" href="style.css?v=13" />
+  <link rel="stylesheet" href="style.css?v=15" />
 </head>
 <body>
   <header class="app-header" id="app-header">
@@ -23,7 +23,7 @@
     </div>
     <div id="list-controls">
       <div class="list-mode-tabs">
-        <button type="button" class="list-mode-btn active" data-listmode="mine">マイリスト</button>
+        <button type="button" class="list-mode-btn active" data-listmode="mine">所持ルアー</button>
         <button type="button" class="list-mode-btn" data-listmode="catalog">カタログから追加</button>
       </div>
       <div class="search-row">
@@ -83,7 +83,7 @@
         <div class="form-card">
           <form id="catch-form">
             <div class="form-group">
-              <label>対象ルアー（所持中のマイリストのみ） <span class="req">*</span></label>
+              <label>対象ルアー（所持ルアーのみ） <span class="req">*</span></label>
               <input type="hidden" id="catch-lure-id" />
               <div id="catch-selected-lure" class="selected-lure-box">下のリストからルアーを選択してください</div>
               <div class="picker-panel">
@@ -255,7 +255,7 @@
         </p>
         <div class="settings-actions">
           <button id="btn-export-json" class="btn btn-primary">個人データ(JSON)をダウンロード</button>
-          <button id="btn-export-csv" class="btn btn-catch">マイリストをCSV出力（AI確認用）</button>
+          <button id="btn-export-csv" class="btn btn-catch">所持ルアーをCSV出力（AI確認用）</button>
           <button id="btn-import-json" class="btn btn-secondary">JSONファイルから復元する</button>
           <input type="file" id="import-file-input" accept=".json,application/json" class="hidden" />
           <button id="btn-reset-data" class="btn btn-danger">個人データを空（0個）にリセット</button>
@@ -619,6 +619,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=13"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>

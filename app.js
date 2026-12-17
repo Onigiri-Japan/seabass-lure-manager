@@ -759,7 +759,7 @@ function adjustCatalogStock(lureId, delta) {
         showToast(`${lure.name} を所持 0個 に更新しました`);
       } else {
         delete userData.ownedLures[lureId];
-        showToast(`${lure.name} をマイリストから外しました`);
+        showToast(`${lure.name} を所持ルアーから外しました`);
       }
     } else {
       current.stock = nextStock;
@@ -816,6 +816,47 @@ function sortLures(arr) {
   return copy;
 }
 
+
+function jumpToCatalogSeries(lure) {
+  if (!lure) return;
+  const targetKey = lure.seriesId || `${lure.maker}::${lure.seriesName}`;
+
+  listMode = "catalog";
+  document.querySelectorAll(".list-mode-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.listmode === "catalog");
+  });
+  const lostWrap = document.getElementById("lost-toggle-wrap");
+  if (lostWrap) lostWrap.classList.add("hidden");
+
+  searchQuery = "";
+  currentMakerFilter = "ALL";
+  currentGenreFilter = "ALL";
+  const searchInput = document.getElementById("search-input");
+  if (searchInput) searchInput.value = "";
+  const makerSel = document.getElementById("maker-filter");
+  if (makerSel) makerSel.value = "ALL";
+  const genreSel = document.getElementById("genre-filter");
+  if (genreSel) genreSel.value = "ALL";
+
+  expandedSeriesIds.add(targetKey);
+  renderList();
+
+  const mainEl = document.getElementById("main-content");
+  const listEl = document.getElementById("lure-list");
+  if (!mainEl || !listEl) return;
+
+  const targetCard = [...listEl.querySelectorAll(".series-card")].find(
+    (el) => el.dataset.seriesKey === targetKey
+  );
+  if (targetCard) {
+    targetCard.classList.add("jump-highlight");
+    setTimeout(() => targetCard.classList.remove("jump-highlight"), 1800);
+    if (typeof targetCard.scrollIntoView === "function") {
+      targetCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+}
+
 function renderList() {
   renderSummaryBadge();
 
@@ -834,7 +875,7 @@ function renderList() {
 }
 
 function renderMyFlatList(filtered, listEl) {
-  document.getElementById("lure-count-bar").textContent = `マイリスト：${filtered.length} 件表示中`;
+  document.getElementById("lure-count-bar").textContent = `所持ルアー：${filtered.length} 件表示中`;
 
   if (filtered.length === 0) {
     listEl.innerHTML = `
@@ -871,7 +912,16 @@ function renderMyFlatList(filtered, listEl) {
         <span>${escapeHtml(lure.genre)}</span>
         ${catchBadge}
       </div>
+      ${!lure.isCustom ? `<div class="card-footer-row"><button type="button" class="series-jump-btn" data-jump-series="1">シリーズを見る ▸</button></div>` : ""}
     `;
+
+    const jumpBtn = card.querySelector("[data-jump-series]");
+    if (jumpBtn) {
+      jumpBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        jumpToCatalogSeries(lure);
+      });
+    }
 
     card.addEventListener("click", () => openModal(lure));
     frag.appendChild(card);
@@ -950,6 +1000,7 @@ function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
     const isExpanded = autoExpandSearch || expandedSeriesIds.has(group.key);
     const card = document.createElement("div");
     card.className = `series-card${isExpanded ? " expanded" : ""}`;
+    card.dataset.seriesKey = group.key;
 
     const genreText = [...group.genres].slice(0, 2).join(" / ");
     const ownedBadgeHtml =
@@ -1130,7 +1181,7 @@ function handleNewLureSubmit(e) {
   showToast(`${name} を +${qty}個 新規登録しました`);
 }
 
-/* ===== 釣果登録（所持中のマイリストのみ検索ピッカー） ===== */
+/* ===== 釣果登録（所持ルアーのみ検索ピッカー） ===== */
 function renderCatchFormControls() {
   renderCatchTripSelect();
   renderMakerOptions();
@@ -2458,7 +2509,7 @@ function openModal(lure, inlineMode = null) {
   document.getElementById("modal-body").innerHTML = `
     ${seriesSubHtml}
     <div style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:8px;">
-      ${lure.stock === 0 ? `<button type="button" class="btn btn-primary btn-sm" id="modal-btn-pick">＋ マイリストに追加</button>` : ""}
+      ${lure.stock === 0 ? `<button type="button" class="btn btn-primary btn-sm" id="modal-btn-pick">＋ 所持ルアーに追加</button>` : ""}
       <button type="button" class="btn btn-secondary btn-sm" id="modal-btn-edit-spec">✏️ スペックを編集</button>
     </div>
     <div class="spec-grid">
@@ -2712,7 +2763,7 @@ function exportCsv() {
   a.download = `seabass-mylist-${getTodayStr()}.csv`;
   a.click();
   URL.revokeObjectURL(url);
-  showToast("マイリストCSVを出力しました");
+  showToast("所持ルアーCSVを出力しました");
 }
 
 function handleImportJson(e) {
