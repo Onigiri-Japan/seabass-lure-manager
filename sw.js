@@ -1,9 +1,13 @@
-const CACHE_NAME = "seabass-lure-mgr-v16";
+const CACHE_NAME = "seabass-lure-mgr-v19";
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=16",
-  "./app.js?v=16",
+  "./style.css?v=19",
+  "./app.js?v=19",
+  "./js/constants.js?v=19",
+  "./js/utils.js?v=19",
+  "./js/backup.js?v=19",
+  "./js/trip-stats.js?v=19",
   "./manifest.json",
   "./icon.svg",
   "./data/lure_catalog.json"

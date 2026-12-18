@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=19" />
 </head>
 <body>
   <header class="app-header" id="app-header">
@@ -18,7 +18,7 @@
       <h1>Seabass Lure Manager</h1>
       <div class="header-right">
         <span id="summary-badge" class="summary-badge">読込中...</span>
-        <button type="button" id="btn-open-settings" class="settings-icon-btn" aria-label="設定">⚙️</button>
+        <button type="button" id="btn-open-settings" class="settings-icon-btn" aria-label="設定">⚙️<span id="settings-dot" class="settings-dot hidden" aria-hidden="true"></span></button>
       </div>
     </div>
     <div id="list-controls">
@@ -177,9 +177,42 @@
                 <input type="number" id="trip-catch-count" min="0" value="0" required />
               </div>
             </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="trip-tide">潮回り</label>
+                <select id="trip-tide">
+                  <option value="大潮">大潮</option>
+                  <option value="中潮" selected>中潮</option>
+                  <option value="小潮">小潮</option>
+                  <option value="長潮">長潮</option>
+                  <option value="若潮">若潮</option>
+                  <option value="不明">不明</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="trip-time-slot">時間帯</label>
+                <select id="trip-time-slot">
+                  <option value="朝マズメ">朝マズメ</option>
+                  <option value="デイ">デイ</option>
+                  <option value="夕マズメ">夕マズメ</option>
+                  <option value="ナイト" selected>ナイト</option>
+                  <option value="通し">通し</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="trip-wind">風（任意）</label>
+                <input type="text" id="trip-wind" placeholder="例：北西 3m" />
+              </div>
+              <div class="form-group">
+                <label for="trip-bait">ベイト（任意）</label>
+                <input type="text" id="trip-bait" placeholder="例：イワシ・バチ" />
+              </div>
+            </div>
             <div class="form-group">
               <label for="trip-memo">メモ</label>
-              <input type="text" id="trip-memo" placeholder="例：ベイト多め、下げ潮メイン" />
+              <input type="text" id="trip-memo" placeholder="例：明暗でボイルあり、下げ潮メイン" />
             </div>
             <button type="submit" class="btn btn-primary btn-full">釣行を記録する</button>
           </form>
@@ -195,6 +228,8 @@
           <button type="button" class="chip" data-hfilter="purchase">購入</button>
           <button type="button" class="chip" data-hfilter="lost">ロスト</button>
         </div>
+
+        <div id="trip-session-summary" class="session-summary-card hidden"></div>
 
         <div class="history-section" id="history-sec-trip">
           <h3>釣行履歴</h3>
@@ -245,9 +280,17 @@
     <section id="view-settings" class="view">
       <div class="settings-card">
         <h2>個人データ管理（バックアップ / 復元）</h2>
+        <div id="backup-reminder-banner" class="backup-banner hidden">
+          <span>バックアップからしばらく経過しています。端末のデータ消失に備えて保存しておきましょう。</span>
+        </div>
         <p class="settings-note">
-          共通のルアーカタログとは別に、あなたの所持数・ボックス・小物・釣行・釣果などの個人データだけがこの端末に保存されています。
+          共通のルアーカタログとは別に、あなたの所持数・ボックス・小物・釣行・釣果などの個人データだけがこの端末に保存されています。友人へアプリを配布する場合も、各自のブラウザ内で個人データが独立して管理されます。
         </p>
+        <p class="settings-note backup-status-line" id="backup-status-text">最終バックアップ：確認中...</p>
+        <div class="profile-row">
+          <label for="profile-name-input">データ名（任意・バックアップ識別用）</label>
+          <input type="text" id="profile-name-input" placeholder="例：たろう" maxlength="24" />
+        </div>
         <div class="settings-actions">
           <button id="btn-export-json" class="btn btn-primary">個人データ(JSON)をダウンロード</button>
           <button id="btn-export-csv" class="btn btn-catch">所持ルアーをCSV出力（AI確認用）</button>
@@ -616,6 +659,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=19"></script>
 </body>
 </html>
