@@ -6,7 +6,7 @@ import {
   TACKLE_SIZE_PRESETS,
   TACKLE_CAT_LABELS,
   TACKLE_DEFAULT_UNIT,
-} from "./js/constants.js?v=19";
+} from "./js/constants.js?v=20";
 import {
   isValidNumber,
   escapeHtml,
@@ -22,9 +22,9 @@ import {
   extractHashSizes,
   classifyRange,
   parseTackleSizeRank,
-} from "./js/utils.js?v=19";
-import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=19";
-import { computeTripSessionStats } from "./js/trip-stats.js?v=19";
+} from "./js/utils.js?v=20";
+import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=20";
+import { computeTripSessionStats } from "./js/trip-stats.js?v=20";
 
 let catalogData = { catalogVersion: 5, lures: [] };
 let userData = null;
@@ -569,6 +569,7 @@ function renderAll() {
   renderBoxes();
   renderTackle();
   updateCatalogStatusText();
+  renderBackupStatus();
 }
 
 function renderSummaryBadge() {
@@ -2894,3 +2895,4 @@ function resetData() {
   showToast("個人データを空にリセットしました");
 }
 
+initApp();
