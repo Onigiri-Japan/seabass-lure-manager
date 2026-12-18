@@ -36,10 +36,13 @@ let boxAddShowUnavailable = false;
 let boxAnalysisExpanded = false;
 
 let tackleCategory = "hook"; // "hook" | "snap" | "ring" | "line"
-let tackleHookTypeFilter = "ALL";
-let tackleLowOnly = false;
 
-const HOOK_TYPES = ["トレブル", "ダブル", "シングル", "オフセット", "マス針", "ジグヘッド"];
+const TACKLE_SIZE_PRESETS = {
+  hook: ["#2", "#3", "#4", "#5", "#6", "#8", "#10", "1/0", "2/0"],
+  snap: ["#00", "#0", "#1", "#2", "#3", "#4"],
+  ring: ["#1", "#2", "#3", "#4", "#5"],
+  line: ["0.6号", "0.8号", "1.0号", "1.2号", "12lb", "16lb", "20lb", "25lb"],
+};
 const TACKLE_CAT_LABELS = {
   hook: "フック",
   snap: "スナップ",
@@ -435,17 +438,12 @@ function bindEvents() {
   document.querySelectorAll("#tackle-cat-tabs .sub-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       tackleCategory = btn.dataset.tcat;
-      tackleHookTypeFilter = "ALL";
       document.querySelectorAll("#tackle-cat-tabs .sub-tab").forEach((b) => {
         b.classList.toggle("active", b.dataset.tcat === tackleCategory);
       });
       renderTackle();
       resetMainScroll();
     });
-  });
-  document.getElementById("tackle-low-only").addEventListener("change", (e) => {
-    tackleLowOnly = e.target.checked;
-    renderTackle();
   });
   document.getElementById("btn-add-tackle").addEventListener("click", () => openTackleModal(null));
   document.getElementById("tackle-modal-backdrop").addEventListener("click", closeTackleModal);
@@ -780,6 +778,28 @@ function pickCatalogLure(lureId) {
   adjustCatalogStock(lureId, 1);
 }
 
+function registerCatalogLureWithUndo(lureId) {
+  const lure = findMergedLure(lureId);
+  if (!lure) return;
+  const current = userData.ownedLures[lureId];
+  const nextStock = (current ? Number(current.stock) || 0 : 0) + 1;
+  if (!current) {
+    userData.ownedLures[lureId] = { stock: nextStock };
+  } else {
+    current.stock = nextStock;
+  }
+  saveUserData();
+  renderSummaryBadge();
+  renderList();
+  renderMakerOptions();
+  renderCatchFormControls();
+  renderBoxes();
+  updateCatalogStatusText();
+  showToast(`${lure.name} を所持登録（所持 ${nextStock}個）`, "元に戻す", () => {
+    adjustCatalogStock(lureId, -1);
+  });
+}
+
 function filterLures(allLures) {
   return allLures.filter((lure) => {
     if (listMode === "mine") {
@@ -881,7 +901,7 @@ function renderMyFlatList(filtered, listEl) {
     listEl.innerHTML = `
       <div class="empty-guide">
         条件に一致するルアーがありません。<br>
-        上の「<strong>カタログから追加</strong>」からシリーズを選んで登録できます。
+        上の「<strong>カタログから所持登録</strong>」からシリーズを選んで登録できます。
       </div>
     `;
     return;
@@ -1020,10 +1040,9 @@ function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
             const actionHtml =
               v.stock > 0
                 ? `
-                  <div class="variant-stepper" data-stop-detail="1">
-                    <button type="button" class="v-step-btn" data-v-dec="${escapeHtml(v.id)}" aria-label="1つ減らす">－</button>
-                    <span class="v-step-qty">${v.stock}</span>
-                    <button type="button" class="v-step-btn" data-v-inc="${escapeHtml(v.id)}" aria-label="1つ増やす">＋</button>
+                  <div class="catalog-owned-action" data-stop-detail="1">
+                    <span class="catalog-owned-pill">所持 ${v.stock}</span>
+                    <button type="button" class="catalog-plus-btn" data-v-inc="${escapeHtml(v.id)}" aria-label="1つ追加">＋1</button>
                   </div>
                 `
                 : `<button type="button" class="pick-btn" data-pick-id="${escapeHtml(v.id)}">＋ 登録</button>`;
@@ -1082,7 +1101,7 @@ function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         expandedSeriesIds.add(group.key);
-        adjustCatalogStock(btn.dataset.pickId, 1);
+        registerCatalogLureWithUndo(btn.dataset.pickId);
       });
     });
 
@@ -1090,15 +1109,7 @@ function renderCatalogSeriesList(filtered, listEl, collapseBtn) {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         expandedSeriesIds.add(group.key);
-        adjustCatalogStock(btn.dataset.vInc, 1);
-      });
-    });
-
-    card.querySelectorAll("[data-v-dec]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        expandedSeriesIds.add(group.key);
-        adjustCatalogStock(btn.dataset.vDec, -1);
+        registerCatalogLureWithUndo(btn.dataset.vInc);
       });
     });
 
@@ -2105,102 +2116,111 @@ function deleteBox(box) {
 }
 
 /* ===== 小物在庫管理（フック / スナップ / スプリットリング / ライン） ===== */
-function isTackleLowStock(item) {
-  return (
-    item.threshold !== null &&
-    item.threshold !== undefined &&
-    Number.isFinite(Number(item.threshold)) &&
-    Number(item.qty) <= Number(item.threshold)
-  );
+function parseTackleSizeRank(sizeStr, category) {
+  const s = String(sizeStr || "").trim().replace(/\s+/g, "");
+  if (category === "line") {
+    const mGou = s.match(/^([0-9]+(?:\.[0-9]+)?)号/);
+    if (mGou) return parseFloat(mGou[1]);
+    const mLb = s.match(/^([0-9]+(?:\.[0-9]+)?)lb/i);
+    if (mLb) return 100 + parseFloat(mLb[1]);
+    const mNum = s.match(/([0-9]+(?:\.[0-9]+)?)/);
+    return mNum ? 500 + parseFloat(mNum[1]) : 9999;
+  }
+  if (/^#00$/i.test(s)) return -1;
+  if (/^#0$/i.test(s)) return 0;
+  const mHash = s.match(/^#([0-9]+(?:\.[0-9]+)?)/);
+  if (mHash) return parseFloat(mHash[1]);
+  const mSlash0 = s.match(/^#?([0-9]+)\/0$/);
+  if (mSlash0) return 100 + parseInt(mSlash0[1], 10);
+  const mNum = s.match(/([0-9]+(?:\.[0-9]+)?)/);
+  return mNum ? 500 + parseFloat(mNum[1]) : 9999;
+}
+
+function compareTackleItems(a, b) {
+  const rA = parseTackleSizeRank(a.size, a.category);
+  const rB = parseTackleSizeRank(b.size, b.category);
+  if (rA !== rB) return rA - rB;
+  return String(a.size || "").localeCompare(String(b.size || ""), "ja") ||
+    String(a.name || "").localeCompare(String(b.name || ""), "ja");
+}
+
+function renderTackleCardHtml(item) {
+  const qty = Number(item.qty) || 0;
+  const unit = item.unit || TACKLE_DEFAULT_UNIT[item.category] || "個";
+  const packSize = Number(item.packSize) || 0;
+  const typeTags = [];
+  if (item.category === "hook" && item.hookType) {
+    typeTags.push(`<span class="type-tag s">${escapeHtml(item.hookType)}</span>`);
+  }
+  if (item.category === "line" && item.lineMaterial) {
+    typeTags.push(`<span class="type-tag sp">${escapeHtml(item.lineMaterial)}</span>`);
+  }
+  const memoHtml = item.memo ? `<div class="tackle-meta">${escapeHtml(item.memo)}</div>` : "";
+  const packBtnHtml =
+    packSize > 0
+      ? `<button type="button" class="pack-add-btn" data-tkl-pack="${escapeHtml(item.id)}" aria-label="${packSize}${escapeHtml(unit)}追加">＋${packSize}</button>`
+      : "";
+
+  return `
+    <div class="tackle-card${qty <= 0 ? " out-stock" : ""}">
+      <div class="tackle-info" data-tackle-edit="${escapeHtml(item.id)}">
+        <div class="tackle-title-row">
+          ${typeTags.join("")}
+          <span class="tackle-size-tag">${escapeHtml(item.size)}</span>
+          ${item.name ? `<span class="tackle-name">${escapeHtml(item.name)}</span>` : ""}
+        </div>
+        ${memoHtml}
+      </div>
+      <div class="tackle-controls">
+        ${packBtnHtml}
+        <div class="qty-stepper">
+          <button type="button" class="step-btn" data-tkl-dec="${escapeHtml(item.id)}" ${qty <= 0 ? "disabled" : ""}>－</button>
+          <span class="step-qty-unit">${qty}<span class="unit-txt">${escapeHtml(unit)}</span></span>
+          <button type="button" class="step-btn" data-tkl-inc="${escapeHtml(item.id)}">＋</button>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function renderTackle() {
-  const chipsEl = document.getElementById("tackle-subtype-chips");
   const countEl = document.getElementById("tackle-count-bar");
   const listEl = document.getElementById("tackle-list");
-  if (!listEl || !countEl || !chipsEl) return;
+  if (!listEl || !countEl) return;
 
   const allItems = Array.isArray(userData.tackleItems) ? userData.tackleItems : [];
+  const filtered = allItems
+    .filter((item) => item.category === tackleCategory)
+    .sort(compareTackleItems);
 
-  if (tackleCategory === "hook") {
-    chipsEl.classList.remove("hidden");
-    const chipItems = ["ALL", ...HOOK_TYPES];
-    chipsEl.innerHTML = chipItems
-      .map((ht) => {
-        const label = ht === "ALL" ? "すべて" : ht;
-        return `<button type="button" class="chip${tackleHookTypeFilter === ht ? " active" : ""}" data-htype="${escapeHtml(ht)}">${escapeHtml(label)}</button>`;
-      })
-      .join("");
-    chipsEl.querySelectorAll("[data-htype]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        tackleHookTypeFilter = btn.dataset.htype;
-        renderTackle();
-      });
-    });
-  } else {
-    chipsEl.classList.add("hidden");
-    chipsEl.innerHTML = "";
-  }
-
-  const filtered = allItems.filter((item) => {
-    if (item.category !== tackleCategory) return false;
-    if (tackleCategory === "hook" && tackleHookTypeFilter !== "ALL" && item.hookType !== tackleHookTypeFilter) {
-      return false;
-    }
-    if (tackleLowOnly && !isTackleLowStock(item)) return false;
-    return true;
-  });
-
-  const lowCount = allItems.filter((i) => i.category === tackleCategory && isTackleLowStock(i)).length;
-  countEl.textContent = `${TACKLE_CAT_LABELS[tackleCategory]}：${filtered.length}件${lowCount > 0 ? `（要補充 ${lowCount}件）` : ""}`;
+  countEl.textContent = `${TACKLE_CAT_LABELS[tackleCategory]}：${filtered.length}件（サイズ順）`;
 
   if (filtered.length === 0) {
     listEl.innerHTML = `
       <div class="empty-guide">
-        ${tackleLowOnly ? "要補充のアイテムはありません。" : `${TACKLE_CAT_LABELS[tackleCategory]}はまだ登録されていません。<br>右上の「<strong>＋ 小物を登録</strong>」から追加できます。`}
+        ${TACKLE_CAT_LABELS[tackleCategory]}はまだ登録されていません。<br>
+        右上の「<strong>＋ 小物を登録</strong>」から追加できます。
       </div>
     `;
     return;
   }
 
-  listEl.innerHTML = filtered
-    .map((item) => {
-      const low = isTackleLowStock(item);
-      const unit = item.unit || TACKLE_DEFAULT_UNIT[item.category] || "個";
-      const typeTags = [];
-      if (item.category === "hook" && item.hookType) {
-        typeTags.push(`<span class="type-tag s">${escapeHtml(item.hookType)}</span>`);
-      }
-      if (item.category === "line") {
-        if (item.lineRole) typeTags.push(`<span class="type-tag f">${escapeHtml(item.lineRole)}</span>`);
-        if (item.lineMaterial) typeTags.push(`<span class="type-tag sp">${escapeHtml(item.lineMaterial)}</span>`);
-      }
-      const lowBadge = low ? `<span class="low-stock-badge">要補充</span>` : "";
-      const threshText =
-        item.threshold !== null && item.threshold !== undefined ? `補充ライン: ${item.threshold}${escapeHtml(unit)}` : "";
-      const memoText = item.memo ? escapeHtml(item.memo) : "";
-      const metaParts = [threshText, memoText].filter(Boolean).join(" ・ ");
-
-      return `
-        <div class="tackle-card${low ? " is-low" : ""}">
-          <div class="tackle-info" data-tackle-edit="${escapeHtml(item.id)}">
-            <div class="tackle-title-row">
-              ${typeTags.join("")}
-              <span class="tackle-size-tag">${escapeHtml(item.size)}</span>
-              ${item.name ? `<span class="tackle-name">${escapeHtml(item.name)}</span>` : ""}
-              ${lowBadge}
-            </div>
-            ${metaParts ? `<div class="tackle-meta">${metaParts}</div>` : ""}
-          </div>
-          <div class="qty-stepper">
-            <button type="button" class="step-btn" data-tkl-dec="${escapeHtml(item.id)}" ${Number(item.qty) <= 0 ? "disabled" : ""}>－</button>
-            <span class="step-qty">${Number(item.qty) || 0}</span>
-            <button type="button" class="step-btn" data-tkl-inc="${escapeHtml(item.id)}">＋</button>
-          </div>
-        </div>
-      `;
-    })
-    .join("");
+  if (tackleCategory === "line") {
+    const mains = filtered.filter((i) => (i.lineRole || "メイン") === "メイン");
+    const leaders = filtered.filter((i) => i.lineRole === "リーダー");
+    let html = "";
+    if (mains.length > 0) {
+      html += `<div class="tackle-group-heading">メインライン（${mains.length}件）</div>`;
+      html += mains.map(renderTackleCardHtml).join("");
+    }
+    if (leaders.length > 0) {
+      html += `<div class="tackle-group-heading">リーダー（${leaders.length}件）</div>`;
+      html += leaders.map(renderTackleCardHtml).join("");
+    }
+    listEl.innerHTML = html;
+  } else {
+    listEl.innerHTML = filtered.map(renderTackleCardHtml).join("");
+  }
 
   listEl.querySelectorAll("[data-tackle-edit]").forEach((el) => {
     el.addEventListener("click", () => {
@@ -2216,6 +2236,15 @@ function renderTackle() {
   listEl.querySelectorAll("[data-tkl-dec]").forEach((btn) => {
     btn.addEventListener("click", () => adjustTackleQty(btn.dataset.tklDec, -1));
   });
+
+  listEl.querySelectorAll("[data-tkl-pack]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = (userData.tackleItems || []).find((i) => i.id === btn.dataset.tklPack);
+      if (!target) return;
+      const p = Number(target.packSize) || 0;
+      if (p > 0) adjustTackleQty(target.id, p);
+    });
+  });
 }
 
 function adjustTackleQty(id, delta) {
@@ -2224,6 +2253,24 @@ function adjustTackleQty(id, delta) {
   item.qty = Math.max(0, (Number(item.qty) || 0) + delta);
   saveUserData();
   renderTackle();
+}
+
+function renderTackleSizePresetChips(cat) {
+  const chipsEl = document.getElementById("tackle-size-chips");
+  const sizeInput = document.getElementById("tackle-size");
+  if (!chipsEl || !sizeInput) return;
+  const presets = TACKLE_SIZE_PRESETS[cat] || [];
+  chipsEl.innerHTML = presets
+    .map((p) => `<button type="button" class="size-preset-chip" data-size-preset="${escapeHtml(p)}">${escapeHtml(p)}</button>`)
+    .join("");
+  chipsEl.querySelectorAll("[data-size-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      sizeInput.value = btn.dataset.sizePreset;
+      chipsEl.querySelectorAll(".size-preset-chip").forEach((c) => {
+        c.classList.toggle("active", c === btn);
+      });
+    });
+  });
 }
 
 function updateTackleModalFields(cat, setDefaultUnit = false) {
@@ -2258,6 +2305,8 @@ function updateTackleModalFields(cat, setDefaultUnit = false) {
   if (setDefaultUnit) {
     unitInput.value = TACKLE_DEFAULT_UNIT[cat] || "個";
   }
+
+  renderTackleSizePresetChips(cat);
 }
 
 function openTackleModal(item) {
@@ -2272,8 +2321,8 @@ function openTackleModal(item) {
   document.getElementById("tackle-name").value = item ? item.name || "" : "";
   document.getElementById("tackle-qty").value = item ? Number(item.qty) || 0 : 1;
   document.getElementById("tackle-unit").value = item ? item.unit || TACKLE_DEFAULT_UNIT[cat] : TACKLE_DEFAULT_UNIT[cat];
-  document.getElementById("tackle-threshold").value =
-    item && item.threshold !== null && item.threshold !== undefined ? item.threshold : "";
+  document.getElementById("tackle-pack-size").value =
+    item && item.packSize ? item.packSize : "";
   document.getElementById("tackle-memo").value = item ? item.memo || "" : "";
 
   document.getElementById("btn-delete-tackle").classList.toggle("hidden", !item);
@@ -2295,8 +2344,8 @@ function handleTackleFormSubmit(e) {
   const name = document.getElementById("tackle-name").value.trim();
   const qty = Math.max(0, parseInt(document.getElementById("tackle-qty").value, 10) || 0);
   const unit = document.getElementById("tackle-unit").value.trim() || TACKLE_DEFAULT_UNIT[category] || "個";
-  const threshRaw = document.getElementById("tackle-threshold").value.trim();
-  const threshold = threshRaw !== "" ? Math.max(0, parseInt(threshRaw, 10) || 0) : null;
+  const packRaw = document.getElementById("tackle-pack-size").value.trim();
+  const packSize = packRaw !== "" ? Math.max(1, parseInt(packRaw, 10) || 0) : null;
   const memo = document.getElementById("tackle-memo").value.trim();
 
   const payload = {
@@ -2306,7 +2355,7 @@ function handleTackleFormSubmit(e) {
     name,
     qty,
     unit,
-    threshold,
+    packSize: packSize && packSize > 0 ? packSize : null,
     memo,
   };
   if (category === "hook") {
@@ -2376,8 +2425,8 @@ function renderStockHintHtml(category, specStr) {
 
   const totalQty = matched.reduce((sum, i) => sum + (Number(i.qty) || 0), 0);
   const unit = matched[0].unit || TACKLE_DEFAULT_UNIT[category] || "個";
-  const isLow = totalQty <= 0 || matched.some((i) => isTackleLowStock(i));
-  return `<div class="stock-hint-pill ${isLow ? "low" : "ok"}">${isLow ? "要補充" : "在庫あり"}（${totalQty}${escapeHtml(unit)}）</div>`;
+  const isOut = totalQty <= 0;
+  return `<div class="stock-hint-pill ${isOut ? "out" : "ok"}">${isOut ? "在庫なし" : "在庫あり"}（${totalQty}${escapeHtml(unit)}）</div>`;
 }
 
 function formatSpecTextHtml(val) {
@@ -2694,12 +2743,25 @@ function handleEditLureSubmit(e) {
   showToast(`${newName} の情報を保存しました`);
 }
 
-function showToast(msg) {
+function showToast(msg, undoLabel = "", onUndo = null) {
   const el = document.getElementById("toast");
-  el.textContent = msg;
+  if (!el) return;
+  if (undoLabel && typeof onUndo === "function") {
+    el.innerHTML = `<span class="toast-msg">${escapeHtml(msg)}</span><button type="button" class="toast-undo-btn">${escapeHtml(undoLabel)}</button>`;
+    const btn = el.querySelector(".toast-undo-btn");
+    if (btn) {
+      btn.addEventListener("click", () => {
+        clearTimeout(showToast._timer);
+        el.classList.add("hidden");
+        onUndo();
+      });
+    }
+  } else {
+    el.textContent = msg;
+  }
   el.classList.remove("hidden");
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.add("hidden"), 2600);
+  showToast._timer = setTimeout(() => el.classList.add("hidden"), undoLabel ? 3600 : 2600);
 }
 
 function exportJson() {

@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
   <header class="app-header" id="app-header">
@@ -24,7 +24,7 @@
     <div id="list-controls">
       <div class="list-mode-tabs">
         <button type="button" class="list-mode-btn active" data-listmode="mine">所持ルアー</button>
-        <button type="button" class="list-mode-btn" data-listmode="catalog">カタログから追加</button>
+        <button type="button" class="list-mode-btn" data-listmode="catalog">カタログから所持登録</button>
       </div>
       <div class="search-row">
         <input
@@ -234,15 +234,10 @@
       </div>
 
       <div class="tackle-toolbar">
-        <label class="toggle-lost">
-          <input type="checkbox" id="tackle-low-only" />
-          <span>要補充のみ表示</span>
-        </label>
+        <div id="tackle-count-bar" class="count-bar" style="margin-bottom:0;"></div>
         <button type="button" id="btn-add-tackle" class="btn-outline-sm">＋ 小物を登録</button>
       </div>
 
-      <div id="tackle-subtype-chips" class="history-filter-row hidden"></div>
-      <div id="tackle-count-bar" class="count-bar"></div>
       <div id="tackle-list" class="lure-list"></div>
     </section>
 
@@ -398,6 +393,8 @@
           </div>
         </div>
 
+        <div id="tackle-size-chips" class="size-preset-chips"></div>
+
         <div class="form-row-3">
           <div class="form-group">
             <label for="tackle-qty">残数</label>
@@ -405,11 +402,11 @@
           </div>
           <div class="form-group">
             <label for="tackle-unit">単位</label>
-            <input type="text" id="tackle-unit" value="個" placeholder="個/本/パック/m" />
+            <input type="text" id="tackle-unit" value="本" placeholder="本/個/パック/m" />
           </div>
           <div class="form-group">
-            <label for="tackle-threshold">補充ライン</label>
-            <input type="number" step="1" min="0" id="tackle-threshold" placeholder="任意" />
+            <label for="tackle-pack-size">1パック入数</label>
+            <input type="number" step="1" min="1" id="tackle-pack-size" placeholder="任意" />
           </div>
         </div>
 
@@ -619,6 +616,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>
