@@ -6,7 +6,7 @@ import {
   TACKLE_SIZE_PRESETS,
   TACKLE_CAT_LABELS,
   TACKLE_DEFAULT_UNIT,
-} from "./js/constants.js?v=20";
+} from "./js/constants.js?v=22";
 import {
   isValidNumber,
   escapeHtml,
@@ -22,9 +22,9 @@ import {
   extractHashSizes,
   classifyRange,
   parseTackleSizeRank,
-} from "./js/utils.js?v=20";
-import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=20";
-import { computeTripSessionStats } from "./js/trip-stats.js?v=20";
+} from "./js/utils.js?v=22";
+import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=22";
+import { computeTripSessionStats } from "./js/trip-stats.js?v=22";
 
 let catalogData = { catalogVersion: 5, lures: [] };
 let userData = null;
@@ -490,6 +490,15 @@ function bindEvents() {
   document.getElementById("edit-lure-backdrop").addEventListener("click", closeEditLureModal);
   document.getElementById("edit-lure-close").addEventListener("click", closeEditLureModal);
 
+  const catchEditClose = document.getElementById("catch-edit-close");
+  if (catchEditClose) catchEditClose.addEventListener("click", closeCatchEditModal);
+  const catchEditBackdrop = document.getElementById("catch-edit-backdrop");
+  if (catchEditBackdrop) catchEditBackdrop.addEventListener("click", closeCatchEditModal);
+  const catchEditForm = document.getElementById("catch-edit-form");
+  if (catchEditForm) catchEditForm.addEventListener("submit", handleCatchEditSubmit);
+  const catchDeleteBtn = document.getElementById("btn-delete-catch");
+  if (catchDeleteBtn) catchDeleteBtn.addEventListener("click", handleCatchDelete);
+
   document.getElementById("btn-export-json").addEventListener("click", exportJson);
   const profileInput = document.getElementById("profile-name-input");
   if (profileInput) {
@@ -857,13 +866,15 @@ function renderMyFlatList(filtered, listEl) {
 
     card.innerHTML = `
       <div class="card-top">
-        <div class="lure-name">${escapeHtml(lure.name)}</div>
+        <div class="lure-name-row">
+          <span class="type-tag ${typeInfo.cls}">${escapeHtml(typeInfo.label)}</span>
+          <span class="lure-name">${escapeHtml(lure.name)}</span>
+        </div>
         <div class="stock-pill${lure.stock === 0 ? " zero" : ""}">
           ${lure.stock === 0 ? "ロスト(0)" : `所持 ${lure.stock}`}
         </div>
       </div>
       <div class="card-meta">
-        <span class="type-tag ${typeInfo.cls}">${escapeHtml(typeInfo.label)}</span>
         <span>${escapeHtml(lure.maker)}</span>
         <span>•</span>
         <span>${escapeHtml(formatSizeWeight(lure))}</span>
@@ -1279,6 +1290,87 @@ function handleCatchSubmit(e) {
   showToast(`${lure.name} の釣果を記録しました`);
 }
 
+
+/* ===== 釣果の編集・削除 ===== */
+function openCatchEditModal(catchId) {
+  const target = (userData.catchLogs || []).find((c) => c.id === catchId);
+  if (!target) return;
+
+  document.getElementById("catch-edit-id").value = target.id;
+  document.getElementById("catch-edit-lure-name").value = target.lureName || "";
+
+  const tripSel = document.getElementById("catch-edit-trip");
+  const trips = userData.tripLogs || [];
+  tripSel.innerHTML =
+    `<option value="">紐づけなし</option>` +
+    trips
+      .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.place)}（${escapeHtml(formatTripDateTimeRange(t))}）</option>`)
+      .join("");
+  tripSel.value = target.tripId || "";
+
+  document.getElementById("catch-edit-kind").value = target.kind ?? "";
+  document.getElementById("catch-edit-size").value =
+    target.fishSizeCm !== null && target.fishSizeCm !== undefined ? target.fishSizeCm : "";
+  document.getElementById("catch-edit-datetime").value = target.datetime || "";
+  document.getElementById("catch-edit-place").value = target.place || "";
+  document.getElementById("catch-edit-memo").value = target.memo || "";
+
+  document.getElementById("catch-edit-modal").classList.remove("hidden");
+}
+
+function closeCatchEditModal() {
+  const modal = document.getElementById("catch-edit-modal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function handleCatchEditSubmit(e) {
+  e.preventDefault();
+  const catchId = document.getElementById("catch-edit-id").value;
+  const target = (userData.catchLogs || []).find((c) => c.id === catchId);
+  if (!target) return;
+
+  const tripId = document.getElementById("catch-edit-trip").value || "";
+  const kind = document.getElementById("catch-edit-kind").value;
+  const sizeRaw = document.getElementById("catch-edit-size").value;
+  const fishSizeCm = sizeRaw !== "" ? parseFloat(sizeRaw) : null;
+  const datetime = document.getElementById("catch-edit-datetime").value;
+  const place = document.getElementById("catch-edit-place").value.trim();
+  const memo = document.getElementById("catch-edit-memo").value.trim();
+
+  target.tripId = tripId || undefined;
+  target.kind = kind;
+  target.fishSizeCm = Number.isFinite(fishSizeCm) ? fishSizeCm : null;
+  target.datetime = datetime;
+  target.place = place;
+  target.memo = memo;
+
+  saveUserData();
+  renderAll();
+  closeCatchEditModal();
+  showToast("釣果を更新しました");
+}
+
+function handleCatchDelete() {
+  const catchId = document.getElementById("catch-edit-id").value;
+  const idx = (userData.catchLogs || []).findIndex((c) => c.id === catchId);
+  if (idx < 0) return;
+
+  const removed = userData.catchLogs[idx];
+  if (!confirm(`${removed.lureName} の釣果記録を削除しますか？`)) return;
+
+  userData.catchLogs.splice(idx, 1);
+  saveUserData();
+  renderAll();
+  closeCatchEditModal();
+
+  showToast("釣果を削除しました", "元に戻す", () => {
+    const restoreIdx = Math.min(idx, userData.catchLogs.length);
+    userData.catchLogs.splice(restoreIdx, 0, removed);
+    saveUserData();
+    renderAll();
+  });
+}
+
 /* ===== 釣行登録 ===== */
 function handleTripSubmit(e) {
   e.preventDefault();
@@ -1504,7 +1596,7 @@ function renderHistory() {
                 linked
                   .map((c) => {
                     const f = formatCatchLine(c);
-                    return `<div class="trip-catch-row">🎣 ${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}</div>`;
+                    return `<div class="trip-catch-row clickable" data-edit-catch="${escapeHtml(c.id)}"><span>🎣 ${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}</span><span class="trip-catch-edit-hint">編集</span></div>`;
                   })
                   .join("") +
                 `</div>`
@@ -1533,6 +1625,10 @@ function renderHistory() {
           if (target) openCatchForTrip(target);
         });
       });
+
+      tripEl.querySelectorAll("[data-edit-catch]").forEach((row) => {
+        row.addEventListener("click", () => openCatchEditModal(row.dataset.editCatch));
+      });
     }
   }
 
@@ -1552,10 +1648,17 @@ function renderHistory() {
                 <span class="history-date">${escapeHtml(f.dtStr)}</span>
               </div>
               <div class="history-sub">${f.placeStr || "場所未設定"}${f.memoStr}</div>
+              <div class="history-item-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-edit-catch="${escapeHtml(c.id)}">編集 / 削除</button>
+              </div>
             </div>
           `;
         })
         .join("");
+
+      catchEl.querySelectorAll("[data-edit-catch]").forEach((btn) => {
+        btn.addEventListener("click", () => openCatchEditModal(btn.dataset.editCatch));
+      });
     }
   }
 

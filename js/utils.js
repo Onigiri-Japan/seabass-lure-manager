@@ -53,14 +53,15 @@ export function formatSizeWeight(lure) {
 }
 
 export function getTypeShort(typeStr) {
-  if (!typeStr) return "";
-  if (typeStr === "スローフローティング") return "SF";
-  if (typeStr === "フローティング") return "F";
-  if (typeStr === "スローシンキング") return "SS";
-  if (typeStr === "ファストシンキング") return "FS";
-  if (typeStr === "シンキング") return "S";
-  if (typeStr === "サスペンド") return "SP";
-  return typeStr;
+  if (typeStr === "フローティング") return { label: "F", cls: "f" };
+  if (typeStr === "スローフローティング") return { label: "SF", cls: "sf" };
+  if (typeStr === "シンキング") return { label: "S", cls: "s" };
+  if (typeStr === "スローシンキング") return { label: "SS", cls: "ss" };
+  if (typeStr === "ファストシンキング") return { label: "FS", cls: "fs" };
+  if (typeStr === "サスペンド") return { label: "SP", cls: "sp" };
+  if (typeStr === "ワーム") return { label: "W", cls: "w" };
+  if (typeStr === "個別確認") return { label: "?", cls: "" };
+  return { label: typeStr || "-", cls: "" };
 }
 
 export function weatherIcon(w) {

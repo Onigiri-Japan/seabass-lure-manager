@@ -15,6 +15,20 @@
   --type-sp: #fbbf24;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* v7 Design Tokens */
+  --card: var(--surface);
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --shadow-card: 0 2px 10px rgba(2, 6, 23, 0.34);
+  --shadow-sheet: 0 -8px 28px rgba(2, 6, 23, 0.55);
+  --border-highlight: rgba(248, 250, 252, 0.08);
 }
 
 * {
@@ -1987,7 +2001,7 @@ body {
 }
 
 .session-summary-card {
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px;
@@ -2059,4 +2073,202 @@ body {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 2px 7px;
+}
+
+/* ===== v7: Token Unification / SVG Icons / Elevation / F-S Badge ===== */
+.lure-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lure-name-row .type-tag {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.lure-name-row .lure-name {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lure-card,
+.series-card,
+.box-card,
+.history-item,
+.settings-card,
+.session-summary-card,
+.tackle-card {
+  border-radius: var(--radius-md);
+  border-top-color: var(--border-highlight);
+  box-shadow: var(--shadow-card);
+}
+
+.modal-sheet {
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-sheet);
+}
+
+.summary-badge,
+.stock-pill,
+.catalog-owned-pill,
+.series-count-badge,
+.trip-badge,
+.step-qty,
+.bar-count,
+.session-kpi-val,
+.box-kpi-line,
+.box-meta-line,
+.card-meta,
+.variant-spec {
+  font-variant-numeric: tabular-nums;
+}
+
+.btn,
+.nav-btn,
+.chip,
+.list-mode-btn,
+.sub-tab,
+.step-btn,
+.pack-add-btn,
+.pick-btn,
+.catalog-plus-btn,
+.tackle-swap-btn,
+.settings-icon-btn,
+.size-preset-chip,
+.lure-card {
+  transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn:active,
+.chip:active,
+.list-mode-btn:active,
+.sub-tab:active,
+.step-btn:active,
+.pack-add-btn:active,
+.pick-btn:active,
+.catalog-plus-btn:active,
+.tackle-swap-btn:active,
+.settings-icon-btn:active,
+.size-preset-chip:active,
+.lure-card:active {
+  transform: scale(0.97);
+}
+
+.nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+}
+
+.nav-icon svg {
+  display: block;
+}
+
+.nav-btn.active .nav-icon svg {
+  color: var(--accent);
+}
+
+.settings-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.settings-icon-btn svg {
+  display: block;
+}
+
+.settings-icon-btn.active {
+  color: var(--accent);
+}
+
+.nav-label {
+  font-size: var(--fs-xs);
+}
+
+.bar-count,
+.trip-meta-pill,
+.session-kpi-label,
+.box-range-note,
+.maint-date-note,
+.tackle-swap-btn {
+  font-size: var(--fs-xs);
+}
+
+.card-meta,
+.history-sub,
+.settings-note,
+.profile-row label,
+.tackle-group-heading,
+.session-summary-title {
+  font-size: var(--fs-sm);
+}
+
+.btn,
+.chip,
+.list-mode-btn,
+.sub-tab,
+.pick-btn,
+.catalog-plus-btn,
+.btn-outline-sm,
+.pack-add-btn,
+.profile-row input {
+  border-radius: var(--radius-sm);
+}
+
+.chip,
+.stock-pill,
+.catalog-owned-pill,
+.trip-meta-pill,
+.size-preset-chip,
+.tackle-swap-btn,
+.summary-badge {
+  border-radius: var(--radius-pill);
+}
+
+/* ===== v7.1: Catch Edit / Delete ===== */
+.trip-catch-row.clickable {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.trip-catch-row.clickable:active {
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.trip-catch-edit-hint {
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
+.history-item-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+#catch-edit-lure-name[readonly] {
+  opacity: 0.78;
+  cursor: default;
 }
