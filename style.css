@@ -2272,3 +2272,88 @@ body {
   opacity: 0.78;
   cursor: default;
 }
+
+/* ===== v8: Weather Widget / Lure Color Pill ===== */
+.weather-widget-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top-color: var(--border-highlight);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.weather-widget-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.weather-widget-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.weather-updated-text {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.weather-widget-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+  min-height: 28px;
+}
+
+.weather-empty {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.weather-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.weather-metric-val {
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text);
+}
+
+.weather-metric-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.weather-widget-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.weather-widget-actions .btn {
+  flex: 1;
+}
+
+.catch-color-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius-pill);
+  padding: 1px 7px;
+  margin-left: 4px;
+  vertical-align: middle;
+}

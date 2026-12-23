@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=23" />
 </head>
 <body>
   <header class="app-header" id="app-header">
@@ -79,13 +79,13 @@
     <!-- 記録タブ（釣果 / 釣行 / 履歴） -->
     <section id="view-stock" class="view">
       <div class="sub-tabs">
-        <button type="button" class="sub-tab active" data-subtab="catch">釣果</button>
-        <button type="button" class="sub-tab" data-subtab="trip">釣行</button>
+        <button type="button" class="sub-tab active" data-subtab="trip">釣行</button>
+        <button type="button" class="sub-tab" data-subtab="catch">釣果</button>
         <button type="button" class="sub-tab" data-subtab="history">履歴</button>
       </div>
 
       <!-- 釣果登録フォーム -->
-      <div id="subview-catch" class="subview active">
+      <div id="subview-catch" class="subview">
         <div class="form-card">
           <form id="catch-form">
             <div class="form-group">
@@ -133,9 +133,17 @@
                 <input type="number" step="0.5" min="0" id="catch-size" placeholder="例：65" />
               </div>
             </div>
-            <div class="form-group">
-              <label for="catch-datetime">日時（任意）</label>
-              <input type="datetime-local" id="catch-datetime" />
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="catch-color">カラー系統（任意）</label>
+                <select id="catch-color">
+                  <option value="">指定なし</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="catch-datetime">日時（任意）</label>
+                <input type="datetime-local" id="catch-datetime" />
+              </div>
             </div>
             <div class="form-group">
               <label for="catch-place">場所</label>
@@ -151,7 +159,20 @@
       </div>
 
       <!-- 釣行登録フォーム -->
-      <div id="subview-trip" class="subview">
+      <div id="subview-trip" class="subview active">
+        <div id="weather-widget-card" class="weather-widget-card">
+          <div class="weather-widget-top">
+            <span class="weather-widget-title">現在地の天気・風</span>
+            <span id="weather-updated-text" class="weather-updated-text">未取得</span>
+          </div>
+          <div id="weather-widget-main" class="weather-widget-main">
+            <span class="weather-empty">「現在地で更新」を押すと天気・風向き・風速を取得します</span>
+          </div>
+          <div class="weather-widget-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-weather">現在地で更新</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-apply-weather" disabled>釣行フォームに反映</button>
+          </div>
+        </div>
         <div class="form-card">
           <form id="trip-form">
             <div class="form-group">
@@ -733,6 +754,12 @@
           </div>
         </div>
         <div class="form-group">
+          <label for="catch-edit-color">カラー系統（任意）</label>
+          <select id="catch-edit-color">
+            <option value="">指定なし</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label for="catch-edit-memo">メモ</label>
           <input type="text" id="catch-edit-memo" placeholder="例：明暗の境目でヒット" />
         </div>
@@ -744,6 +771,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </body>
 </html>

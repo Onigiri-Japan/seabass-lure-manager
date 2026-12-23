@@ -6,7 +6,9 @@ import {
   TACKLE_SIZE_PRESETS,
   TACKLE_CAT_LABELS,
   TACKLE_DEFAULT_UNIT,
-} from "./js/constants.js?v=22";
+  COLOR_OPTIONS,
+} from "./js/constants.js?v=23";
+import { loadCachedWeather, fetchCurrentWeather } from "./js/weather.js?v=23";
 import {
   isValidNumber,
   escapeHtml,
@@ -22,9 +24,9 @@ import {
   extractHashSizes,
   classifyRange,
   parseTackleSizeRank,
-} from "./js/utils.js?v=22";
-import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=22";
-import { computeTripSessionStats } from "./js/trip-stats.js?v=22";
+} from "./js/utils.js?v=23";
+import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=23";
+import { computeTripSessionStats } from "./js/trip-stats.js?v=23";
 
 let catalogData = { catalogVersion: 5, lures: [] };
 let userData = null;
@@ -135,29 +137,60 @@ function lureMatchesMaker(lure, makerFilter) {
   return arr.includes(makerFilter);
 }
 
-async function loadCatalog() {
+async function fetchCatalogWithTimeout(timeoutMs = 2500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch("./data/lure_catalog.json", { cache: "no-store" });
-    if (res.ok) {
-      const fetched = await res.json();
-      if (fetched && Array.isArray(fetched.lures)) {
-        catalogData = fetched;
-        try {
-          localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogData));
-        } catch (storageErr) {
-          // 容量上限時はメモリのみ保持
-        }
-        return;
-      }
+    const res = await fetch("./data/lure_catalog.json", { signal: controller.signal });
+    if (!res.ok) return null;
+    const fetched = await res.json();
+    if (fetched && Array.isArray(fetched.lures)) {
+      return fetched;
     }
+    return null;
   } catch (e) {
-    // オフライン時はキャッシュを利用
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function loadCatalog() {
+  let hasCache = false;
   const cached = localStorage.getItem(CATALOG_CACHE_KEY);
   if (cached) {
     try {
-      catalogData = JSON.parse(cached);
+      const parsed = JSON.parse(cached);
+      if (parsed && Array.isArray(parsed.lures)) {
+        catalogData = parsed;
+        hasCache = true;
+      }
     } catch (e) {}
+  }
+
+  if (hasCache) {
+    // キャッシュがある場合は即起動し、裏で2.5秒タイムアウト付き更新
+    fetchCatalogWithTimeout(2500).then((fetched) => {
+      if (!fetched) return;
+      const changed =
+        fetched.catalogVersion !== catalogData.catalogVersion ||
+        fetched.lures.length !== catalogData.lures.length;
+      catalogData = fetched;
+      try {
+        localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogData));
+      } catch (storageErr) {}
+      if (changed) renderAll();
+    });
+    return;
+  }
+
+  // 初回（キャッシュなし）は最大2.5秒待って取得
+  const fetched = await fetchCatalogWithTimeout(2500);
+  if (fetched) {
+    catalogData = fetched;
+    try {
+      localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogData));
+    } catch (storageErr) {}
   }
 }
 
@@ -499,6 +532,11 @@ function bindEvents() {
   const catchDeleteBtn = document.getElementById("btn-delete-catch");
   if (catchDeleteBtn) catchDeleteBtn.addEventListener("click", handleCatchDelete);
 
+  const refreshWeatherBtn = document.getElementById("btn-refresh-weather");
+  if (refreshWeatherBtn) refreshWeatherBtn.addEventListener("click", refreshWeatherByGeo);
+  const applyWeatherBtn = document.getElementById("btn-apply-weather");
+  if (applyWeatherBtn) applyWeatherBtn.addEventListener("click", applyWeatherToTripForm);
+
   document.getElementById("btn-export-json").addEventListener("click", exportJson);
   const profileInput = document.getElementById("profile-name-input");
   if (profileInput) {
@@ -579,6 +617,8 @@ function renderAll() {
   renderTackle();
   updateCatalogStatusText();
   renderBackupStatus();
+  renderColorSelectOptions();
+  renderWeatherWidget();
 }
 
 function renderSummaryBadge() {
@@ -1264,6 +1304,8 @@ function handleCatchSubmit(e) {
   const sizeRaw = document.getElementById("catch-size").value;
   const fishSizeCm = sizeRaw ? parseFloat(sizeRaw) : null;
   const datetime = document.getElementById("catch-datetime").value;
+  const colorEl = document.getElementById("catch-color");
+  const color = colorEl ? colorEl.value : "";
   const place = document.getElementById("catch-place").value.trim();
   const memo = document.getElementById("catch-memo").value.trim();
 
@@ -1274,6 +1316,7 @@ function handleCatchSubmit(e) {
     lureName: lure.name,
     kind,
     fishSizeCm,
+    color: color || undefined,
     datetime,
     place,
     memo,
@@ -1283,6 +1326,8 @@ function handleCatchSubmit(e) {
   renderAll();
   document.getElementById("catch-size").value = "";
   document.getElementById("catch-memo").value = "";
+  const catchColorReset = document.getElementById("catch-color");
+  if (catchColorReset) catchColorReset.value = "";
   if (!tripId) {
     document.getElementById("catch-place").value = "";
     document.getElementById("catch-datetime").value = getRoundedDateTimeLocalStr();
@@ -1313,6 +1358,8 @@ function openCatchEditModal(catchId) {
     target.fishSizeCm !== null && target.fishSizeCm !== undefined ? target.fishSizeCm : "";
   document.getElementById("catch-edit-datetime").value = target.datetime || "";
   document.getElementById("catch-edit-place").value = target.place || "";
+  const editColorEl = document.getElementById("catch-edit-color");
+  if (editColorEl) editColorEl.value = target.color || "";
   document.getElementById("catch-edit-memo").value = target.memo || "";
 
   document.getElementById("catch-edit-modal").classList.remove("hidden");
@@ -1341,6 +1388,8 @@ function handleCatchEditSubmit(e) {
   target.kind = kind;
   target.fishSizeCm = Number.isFinite(fishSizeCm) ? fishSizeCm : null;
   target.datetime = datetime;
+  const editColorVal = document.getElementById("catch-edit-color");
+  target.color = editColorVal && editColorVal.value ? editColorVal.value : undefined;
   target.place = place;
   target.memo = memo;
 
@@ -1596,7 +1645,8 @@ function renderHistory() {
                 linked
                   .map((c) => {
                     const f = formatCatchLine(c);
-                    return `<div class="trip-catch-row clickable" data-edit-catch="${escapeHtml(c.id)}"><span>🎣 ${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}</span><span class="trip-catch-edit-hint">編集</span></div>`;
+                    const colorPill = c.color ? `<span class="catch-color-pill">${escapeHtml(c.color)}</span>` : "";
+                    return `<div class="trip-catch-row clickable" data-edit-catch="${escapeHtml(c.id)}"><span>🎣 ${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}${colorPill}</span><span class="trip-catch-edit-hint">編集</span></div>`;
                   })
                   .join("") +
                 `</div>`
@@ -1641,10 +1691,11 @@ function renderHistory() {
       catchEl.innerHTML = userData.catchLogs
         .map((c) => {
           const f = formatCatchLine(c);
+          const colorPill = c.color ? `<span class="catch-color-pill">${escapeHtml(c.color)}</span>` : "";
           return `
             <div class="history-item">
               <div class="history-top">
-                <span>${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}</span>
+                <span>${escapeHtml(f.kindStr)}${escapeHtml(c.lureName)} ${escapeHtml(f.sizeStr)}${colorPill}</span>
                 <span class="history-date">${escapeHtml(f.dtStr)}</span>
               </div>
               <div class="history-sub">${f.placeStr || "場所未設定"}${f.memoStr}</div>
@@ -2996,6 +3047,108 @@ function resetData() {
   renderAll();
   switchTab("list");
   showToast("個人データを空にリセットしました");
+}
+
+
+let currentWeatherData = null;
+
+function renderColorSelectOptions() {
+  const optsHtml =
+    `<option value="">指定なし</option>` +
+    COLOR_OPTIONS.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+  ["catch-color", "catch-edit-color"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.options && el.options.length > 1) return;
+    const prev = el.value;
+    el.innerHTML = optsHtml;
+    if (prev) el.value = prev;
+  });
+}
+
+function renderWeatherWidget() {
+  if (!currentWeatherData) {
+    currentWeatherData = loadCachedWeather();
+  }
+  const mainEl = document.getElementById("weather-widget-main");
+  const updatedEl = document.getElementById("weather-updated-text");
+  const applyBtn = document.getElementById("btn-apply-weather");
+  if (!mainEl || !updatedEl || !applyBtn) return;
+
+  if (!currentWeatherData) {
+    updatedEl.textContent = "未取得";
+    applyBtn.disabled = true;
+    return;
+  }
+
+  const w = currentWeatherData;
+  const tempHtml = w.tempC !== null ? `<span class="weather-metric"><span class="weather-metric-val">${escapeHtml(w.tempC.toFixed(1))}</span><span class="weather-metric-sub">℃</span></span>` : "";
+  const windHtml = w.windText ? `<span class="weather-metric"><span class="weather-metric-val">💨 ${escapeHtml(w.windText)}</span><span class="weather-metric-sub">/s</span></span>` : "";
+  mainEl.innerHTML = `
+    <span class="weather-metric"><span class="weather-metric-val">${escapeHtml(w.icon)} ${escapeHtml(w.label)}</span></span>
+    ${tempHtml}
+    ${windHtml}
+  `;
+
+  if (w.fetchedAt) {
+    const dt = new Date(w.fetchedAt);
+    if (!Number.isNaN(dt.getTime())) {
+      const hh = String(dt.getHours()).padStart(2, "0");
+      const mm = String(dt.getMinutes()).padStart(2, "0");
+      updatedEl.textContent = `${dt.getMonth() + 1}/${dt.getDate()} ${hh}:${mm} 更新`;
+    }
+  }
+  applyBtn.disabled = false;
+}
+
+function refreshWeatherByGeo() {
+  const btn = document.getElementById("btn-refresh-weather");
+  const updatedEl = document.getElementById("weather-updated-text");
+  if (!navigator.geolocation) {
+    showToast("この端末では位置情報を取得できません");
+    return;
+  }
+  if (btn) btn.disabled = true;
+  if (updatedEl) updatedEl.textContent = "取得中...";
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      try {
+        const data = await fetchCurrentWeather(pos.coords.latitude, pos.coords.longitude, 4000);
+        currentWeatherData = data;
+        renderWeatherWidget();
+        showToast(`天気・風を更新しました（${data.windText}/s）`);
+      } catch (err) {
+        if (updatedEl) updatedEl.textContent = "取得失敗（オフライン等）";
+        showToast("天気の取得に失敗しました（電波状況を確認してください）");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    },
+    () => {
+      if (btn) btn.disabled = false;
+      renderWeatherWidget();
+      showToast("位置情報の許可が取得できませんでした");
+    },
+    { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 }
+  );
+}
+
+function applyWeatherToTripForm() {
+  if (!currentWeatherData) return;
+  const w = currentWeatherData;
+  const weatherInput = document.getElementById("trip-weather");
+  if (weatherInput && w.tripWeather) {
+    weatherInput.value = w.tripWeather;
+    document.querySelectorAll(".weather-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.weather === w.tripWeather);
+    });
+  }
+  const windInput = document.getElementById("trip-wind");
+  if (windInput && w.windText) {
+    windInput.value = w.windText;
+  }
+  showToast("天気と風を釣行フォームに反映しました");
 }
 
 initApp();
