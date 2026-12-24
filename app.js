@@ -7,13 +7,14 @@ import {
   TACKLE_CAT_LABELS,
   TACKLE_DEFAULT_UNIT,
   COLOR_OPTIONS,
-} from "./js/constants.js?v=24";
-import { loadCachedWeather, fetchCurrentWeather } from "./js/weather.js?v=24";
+} from "./js/constants.js?v=25";
+import { loadCachedWeather, fetchCurrentWeather } from "./js/weather.js?v=25";
 import {
   TIDE_STATION_STORAGE_KEY,
+  loadOfficialJmaTideYear,
   buildDailyTideSeries,
   renderTideSvg,
-} from "./js/tide.js?v=24";
+} from "./js/tide.js?v=25";
 import {
   isValidNumber,
   escapeHtml,
@@ -29,9 +30,9 @@ import {
   extractHashSizes,
   classifyRange,
   parseTackleSizeRank,
-} from "./js/utils.js?v=24";
-import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=24";
-import { computeTripSessionStats } from "./js/trip-stats.js?v=24";
+} from "./js/utils.js?v=25";
+import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=25";
+import { computeTripSessionStats } from "./js/trip-stats.js?v=25";
 
 let catalogData = { catalogVersion: 5, lures: [] };
 let userData = null;
@@ -3168,6 +3169,7 @@ function applyWeatherToTripForm() {
 
 
 let currentTideData = null;
+const tideOfficialRequested = new Set();
 
 function renderTideWidget() {
   const badgeEl = document.getElementById("today-tide-badge");
@@ -3175,18 +3177,29 @@ function renderTideWidget() {
   const selEl = document.getElementById("tide-station-select");
   const wrapEl = document.getElementById("tide-graph-wrap");
   const extEl = document.getElementById("tide-extrema-row");
+  const noteEl = document.getElementById("tide-note-text");
+  const linkEl = document.getElementById("tide-official-link");
   if (!badgeEl || !wrapEl || !extEl) return;
 
   let stationId = "oarai";
   try {
     const saved = localStorage.getItem(TIDE_STATION_STORAGE_KEY);
-    if (saved === "oarai" || saved === "tokyo") stationId = saved;
+    if (["oarai", "hinumagawa", "hinuma", "tokyo"].includes(saved)) stationId = saved;
   } catch {}
   if (selEl) selEl.value = stationId;
 
   const now = new Date();
   const data = buildDailyTideSeries(stationId, now);
   currentTideData = data;
+
+  // 任意配置の気象庁公式テキストデータ (data/tide_YYYY_STN.txt) があれば自動で切替
+  const reqKey = `${now.getFullYear()}_${data.station.code}`;
+  if (!tideOfficialRequested.has(reqKey)) {
+    tideOfficialRequested.add(reqKey);
+    loadOfficialJmaTideYear(now.getFullYear(), data.station.code).then((loaded) => {
+      if (loaded) renderTideWidget();
+    });
+  }
 
   badgeEl.textContent = data.tideName;
   badgeEl.className = "tide-name-badge";
@@ -3202,10 +3215,37 @@ function renderTideWidget() {
   const lowText = data.lows.length
     ? data.lows.map((x) => `${x.time} (${x.height}cm)`).join(" / ")
     : "なし";
+  const slackText =
+    data.slacks && data.slacks.length
+      ? data.slacks.map((s) => `${s.kind} ${s.time}`).join(" / ")
+      : "";
+  const slackHtml = slackText
+    ? `<span class="tide-ext-item"><strong class="slack">潮止まり目安</strong> ${escapeHtml(slackText)}</span>`
+    : "";
   extEl.innerHTML = `
     <span class="tide-ext-item"><strong class="high">満潮</strong> ${escapeHtml(highText)}</span>
     <span class="tide-ext-item"><strong class="low">干潮</strong> ${escapeHtml(lowText)}</span>
+    ${slackHtml}
   `;
+
+  if (noteEl) {
+    const srcLabel = data.source === "jma_official" ? "気象庁公式txt使用中" : "4分潮調和定数目安";
+    noteEl.textContent = data.station.slackMode
+      ? `※ ${srcLabel}＋大洗からの遅れ・干満差・潮止まり補正（平水時）`
+      : `※ ${srcLabel}（通信不要）`;
+  }
+  if (linkEl) {
+    if (stationId === "tokyo") {
+      linkEl.href = "https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=TK";
+      linkEl.textContent = "気象庁公式（東京） ↗";
+    } else if (stationId === "hinumagawa" || stationId === "hinuma") {
+      linkEl.href = "https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=D3";
+      linkEl.textContent = "気象庁公式（大洗） ↗";
+    } else {
+      linkEl.href = "https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=D3";
+      linkEl.textContent = "気象庁公式（大洗） ↗";
+    }
+  }
 }
 
 function applyTideToTripForm() {

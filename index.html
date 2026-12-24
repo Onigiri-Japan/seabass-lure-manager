@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
-  <link rel="stylesheet" href="style.css?v=24" />
+  <link rel="stylesheet" href="style.css?v=25" />
 </head>
 <body>
   <header class="app-header" id="app-header">
@@ -182,13 +182,18 @@
             </div>
             <select id="tide-station-select" class="tide-station-select" aria-label="エリア選択">
               <option value="oarai">茨城・大洗</option>
+              <option value="hinumagawa">涸沼川（涸沼橋目安）</option>
+              <option value="hinuma">涸沼（下石崎目安）</option>
               <option value="tokyo">東京湾奥（東京）</option>
             </select>
           </div>
           <div id="tide-graph-wrap" class="tide-graph-wrap"></div>
           <div id="tide-extrema-row" class="tide-extrema-row"></div>
           <div class="tide-widget-footer">
-            <span class="tide-note">※ 気象庁2026年 4分潮調和定数による目安（通信不要）</span>
+            <div class="tide-note-wrap">
+              <span id="tide-note-text" class="tide-note">※ 気象庁2026年 4分潮調和定数による目安</span>
+              <a id="tide-official-link" class="tide-official-link" href="https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=D3" target="_blank" rel="noopener noreferrer">公式潮位表 ↗</a>
+            </div>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-tide">潮回りを反映</button>
           </div>
         </div>
@@ -791,6 +796,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=24"></script>
+  <script type="module" src="app.js?v=25"></script>
 </body>
 </html>
