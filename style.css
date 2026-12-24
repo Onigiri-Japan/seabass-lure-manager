@@ -2357,3 +2357,121 @@ body {
   margin-left: 4px;
   vertical-align: middle;
 }
+
+/* ===== v8.1: Local Tide Graph & Today's Tide Badge ===== */
+.tide-widget-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top-color: var(--border-highlight);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.tide-widget-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tide-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tide-widget-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tide-name-badge {
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.tide-name-badge.spring {
+  background: rgba(52, 211, 153, 0.18);
+  color: var(--success);
+  border-color: rgba(52, 211, 153, 0.42);
+}
+
+.tide-name-badge.neap {
+  background: rgba(251, 191, 36, 0.16);
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.4);
+}
+
+.tide-moon-text {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tide-station-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.tide-graph-wrap {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 2px 2px;
+  margin-bottom: 8px;
+}
+
+.tide-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tide-extrema-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 8px;
+}
+
+.tide-ext-item strong.high {
+  color: var(--accent);
+}
+
+.tide-ext-item strong.low {
+  color: var(--warn);
+}
+
+.tide-widget-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tide-note {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}

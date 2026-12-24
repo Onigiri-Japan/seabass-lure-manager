@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
-  <link rel="stylesheet" href="style.css?v=23" />
+  <link rel="stylesheet" href="style.css?v=24" />
 </head>
 <body>
   <header class="app-header" id="app-header">
@@ -173,6 +173,26 @@
             <button type="button" class="btn btn-primary btn-sm" id="btn-apply-weather" disabled>釣行フォームに反映</button>
           </div>
         </div>
+        <div id="tide-widget-card" class="tide-widget-card">
+          <div class="tide-widget-top">
+            <div class="tide-title-row">
+              <span class="tide-widget-title">今日の潮回り・タイド</span>
+              <span id="today-tide-badge" class="tide-name-badge">計算中...</span>
+              <span id="today-moon-age" class="tide-moon-text"></span>
+            </div>
+            <select id="tide-station-select" class="tide-station-select" aria-label="エリア選択">
+              <option value="oarai">茨城・大洗</option>
+              <option value="tokyo">東京湾奥（東京）</option>
+            </select>
+          </div>
+          <div id="tide-graph-wrap" class="tide-graph-wrap"></div>
+          <div id="tide-extrema-row" class="tide-extrema-row"></div>
+          <div class="tide-widget-footer">
+            <span class="tide-note">※ 気象庁2026年 4分潮調和定数による目安（通信不要）</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-tide">潮回りを反映</button>
+          </div>
+        </div>
+
         <div class="form-card">
           <form id="trip-form">
             <div class="form-group">
@@ -771,6 +791,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=23"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>

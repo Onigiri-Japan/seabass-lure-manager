@@ -7,8 +7,13 @@ import {
   TACKLE_CAT_LABELS,
   TACKLE_DEFAULT_UNIT,
   COLOR_OPTIONS,
-} from "./js/constants.js?v=23";
-import { loadCachedWeather, fetchCurrentWeather } from "./js/weather.js?v=23";
+} from "./js/constants.js?v=24";
+import { loadCachedWeather, fetchCurrentWeather } from "./js/weather.js?v=24";
+import {
+  TIDE_STATION_STORAGE_KEY,
+  buildDailyTideSeries,
+  renderTideSvg,
+} from "./js/tide.js?v=24";
 import {
   isValidNumber,
   escapeHtml,
@@ -24,9 +29,9 @@ import {
   extractHashSizes,
   classifyRange,
   parseTackleSizeRank,
-} from "./js/utils.js?v=23";
-import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=23";
-import { computeTripSessionStats } from "./js/trip-stats.js?v=23";
+} from "./js/utils.js?v=24";
+import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=24";
+import { computeTripSessionStats } from "./js/trip-stats.js?v=24";
 
 let catalogData = { catalogVersion: 5, lures: [] };
 let userData = null;
@@ -536,6 +541,15 @@ function bindEvents() {
   if (refreshWeatherBtn) refreshWeatherBtn.addEventListener("click", refreshWeatherByGeo);
   const applyWeatherBtn = document.getElementById("btn-apply-weather");
   if (applyWeatherBtn) applyWeatherBtn.addEventListener("click", applyWeatherToTripForm);
+  const tideStationSel = document.getElementById("tide-station-select");
+  if (tideStationSel) {
+    tideStationSel.addEventListener("change", () => {
+      try { localStorage.setItem(TIDE_STATION_STORAGE_KEY, tideStationSel.value); } catch {}
+      renderTideWidget();
+    });
+  }
+  const applyTideBtn = document.getElementById("btn-apply-tide");
+  if (applyTideBtn) applyTideBtn.addEventListener("click", applyTideToTripForm);
 
   document.getElementById("btn-export-json").addEventListener("click", exportJson);
   const profileInput = document.getElementById("profile-name-input");
@@ -619,6 +633,7 @@ function renderAll() {
   renderBackupStatus();
   renderColorSelectOptions();
   renderWeatherWidget();
+  renderTideWidget();
 }
 
 function renderSummaryBadge() {
@@ -3149,6 +3164,57 @@ function applyWeatherToTripForm() {
     windInput.value = w.windText;
   }
   showToast("天気と風を釣行フォームに反映しました");
+}
+
+
+let currentTideData = null;
+
+function renderTideWidget() {
+  const badgeEl = document.getElementById("today-tide-badge");
+  const ageEl = document.getElementById("today-moon-age");
+  const selEl = document.getElementById("tide-station-select");
+  const wrapEl = document.getElementById("tide-graph-wrap");
+  const extEl = document.getElementById("tide-extrema-row");
+  if (!badgeEl || !wrapEl || !extEl) return;
+
+  let stationId = "oarai";
+  try {
+    const saved = localStorage.getItem(TIDE_STATION_STORAGE_KEY);
+    if (saved === "oarai" || saved === "tokyo") stationId = saved;
+  } catch {}
+  if (selEl) selEl.value = stationId;
+
+  const now = new Date();
+  const data = buildDailyTideSeries(stationId, now);
+  currentTideData = data;
+
+  badgeEl.textContent = data.tideName;
+  badgeEl.className = "tide-name-badge";
+  if (data.tideName === "大潮") badgeEl.classList.add("spring");
+  else if (data.tideName === "小潮" || data.tideName === "長潮") badgeEl.classList.add("neap");
+  if (ageEl) ageEl.textContent = `月齢 ${data.moonAge.toFixed(1)}`;
+
+  wrapEl.innerHTML = renderTideSvg(data, now);
+
+  const highText = data.highs.length
+    ? data.highs.map((x) => `${x.time} (${x.height}cm)`).join(" / ")
+    : "なし";
+  const lowText = data.lows.length
+    ? data.lows.map((x) => `${x.time} (${x.height}cm)`).join(" / ")
+    : "なし";
+  extEl.innerHTML = `
+    <span class="tide-ext-item"><strong class="high">満潮</strong> ${escapeHtml(highText)}</span>
+    <span class="tide-ext-item"><strong class="low">干潮</strong> ${escapeHtml(lowText)}</span>
+  `;
+}
+
+function applyTideToTripForm() {
+  if (!currentTideData) return;
+  const tideSel = document.getElementById("trip-tide");
+  if (tideSel && currentTideData.tideName) {
+    tideSel.value = currentTideData.tideName;
+  }
+  showToast(`潮回り（${currentTideData.tideName}）を釣行フォームに反映しました`);
 }
 
 initApp();
