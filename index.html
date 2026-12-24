@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Seabass Lure Manager</title>
-  <link rel="stylesheet" href="style.css?v=25" />
+  <link rel="stylesheet" href="style.css?v=26" />
 </head>
 <body>
   <header class="app-header" id="app-header">
@@ -160,44 +160,6 @@
 
       <!-- 釣行登録フォーム -->
       <div id="subview-trip" class="subview active">
-        <div id="weather-widget-card" class="weather-widget-card">
-          <div class="weather-widget-top">
-            <span class="weather-widget-title">現在地の天気・風</span>
-            <span id="weather-updated-text" class="weather-updated-text">未取得</span>
-          </div>
-          <div id="weather-widget-main" class="weather-widget-main">
-            <span class="weather-empty">「現在地で更新」を押すと天気・風向き・風速を取得します</span>
-          </div>
-          <div class="weather-widget-actions">
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-weather">現在地で更新</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-apply-weather" disabled>釣行フォームに反映</button>
-          </div>
-        </div>
-        <div id="tide-widget-card" class="tide-widget-card">
-          <div class="tide-widget-top">
-            <div class="tide-title-row">
-              <span class="tide-widget-title">今日の潮回り・タイド</span>
-              <span id="today-tide-badge" class="tide-name-badge">計算中...</span>
-              <span id="today-moon-age" class="tide-moon-text"></span>
-            </div>
-            <select id="tide-station-select" class="tide-station-select" aria-label="エリア選択">
-              <option value="oarai">茨城・大洗</option>
-              <option value="hinumagawa">涸沼川（涸沼橋目安）</option>
-              <option value="hinuma">涸沼（下石崎目安）</option>
-              <option value="tokyo">東京湾奥（東京）</option>
-            </select>
-          </div>
-          <div id="tide-graph-wrap" class="tide-graph-wrap"></div>
-          <div id="tide-extrema-row" class="tide-extrema-row"></div>
-          <div class="tide-widget-footer">
-            <div class="tide-note-wrap">
-              <span id="tide-note-text" class="tide-note">※ 気象庁2026年 4分潮調和定数による目安</span>
-              <a id="tide-official-link" class="tide-official-link" href="https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=D3" target="_blank" rel="noopener noreferrer">公式潮位表 ↗</a>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-tide">潮回りを反映</button>
-          </div>
-        </div>
-
         <div class="form-card">
           <form id="trip-form">
             <div class="form-group">
@@ -328,6 +290,72 @@
       <div id="tackle-list" class="lure-list"></div>
     </section>
 
+    <!-- 海況タブ（天気・風 / タイドグラフ / 月間潮回りカレンダー） -->
+    <section id="view-conditions" class="view">
+      <div id="tide-widget-card" class="tide-widget-card">
+        <div class="tide-widget-top">
+          <div class="tide-title-row">
+            <span id="tide-selected-date" class="tide-widget-title">今日</span>
+            <span id="today-tide-badge" class="tide-name-badge">計算中...</span>
+            <span id="today-moon-age" class="tide-moon-text"></span>
+          </div>
+          <select id="tide-station-select" class="tide-station-select" aria-label="エリア選択">
+            <option value="oarai">茨城・大洗</option>
+            <option value="hinumagawa">涸沼川（涸沼橋目安）</option>
+            <option value="hinuma">涸沼（下石崎目安）</option>
+            <option value="tokyo">東京湾奥（東京）</option>
+          </select>
+        </div>
+        <div id="tide-next-event" class="tide-next-event"></div>
+        <div id="tide-graph-wrap" class="tide-graph-wrap"></div>
+        <details id="tide-timeline-details" class="tide-timeline-details">
+          <summary id="tide-timeline-summary">時刻一覧を見る</summary>
+          <div id="tide-timeline-list" class="tide-timeline-list"></div>
+        </details>
+        <div class="tide-widget-footer">
+          <div class="tide-note-wrap">
+            <span id="tide-note-text" class="tide-note">※ 気象庁2026年 4分潮調和定数による目安</span>
+            <a id="tide-official-link" class="tide-official-link" href="https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=D3" target="_blank" rel="noopener noreferrer">気象庁公式（大洗） ↗</a>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-tide">潮回りを反映</button>
+        </div>
+      </div>
+
+      <div id="tide-calendar-card" class="tide-calendar-card">
+        <div class="tide-cal-header">
+          <button type="button" id="btn-cal-prev" class="cal-nav-btn" aria-label="前月">‹</button>
+          <span id="tide-cal-title" class="tide-cal-title">2026年12月</span>
+          <div class="tide-cal-header-right">
+            <button type="button" id="btn-cal-today" class="btn-outline-sm">今日</button>
+            <button type="button" id="btn-cal-next" class="cal-nav-btn" aria-label="翌月">›</button>
+          </div>
+        </div>
+        <div class="tide-cal-legend">
+          <span class="cal-legend-item"><i class="cal-dot spring"></i>大潮（よく動く）</span>
+          <span class="cal-legend-item"><i class="cal-dot medium"></i>中潮</span>
+          <span class="cal-legend-item"><i class="cal-dot other"></i>小・長・若</span>
+        </div>
+        <div class="tide-cal-weekdays">
+          <span>日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span>土</span>
+        </div>
+        <div id="tide-cal-grid" class="tide-cal-grid"></div>
+      </div>
+
+      <div id="weather-widget-card" class="weather-widget-card">
+        <div class="weather-widget-top">
+          <span class="weather-widget-title">現在地の天気・風</span>
+          <span id="weather-updated-text" class="weather-updated-text">未取得</span>
+        </div>
+        <div id="weather-widget-main" class="weather-widget-main">
+          <span class="weather-empty">「現在地で更新」を押すと天気・風向き・風速を取得します</span>
+        </div>
+        <div class="weather-widget-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-weather">現在地で更新</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-apply-weather" disabled>釣行フォームに反映</button>
+        </div>
+      </div>
+    </section>
+
     <!-- 設定画面（ヘッダー右上の歯車から開く） -->
     <section id="view-settings" class="view">
       <div class="settings-card">
@@ -400,6 +428,16 @@
         </svg>
       </span>
       <span class="nav-label">小物</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="conditions">
+      <span class="nav-icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 12c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
+          <path d="M2 17c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
+          <circle cx="17" cy="6.5" r="2.2"></circle>
+        </svg>
+      </span>
+      <span class="nav-label">海況</span>
     </button>
   </nav>
 
@@ -796,6 +834,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=25"></script>
+  <script type="module" src="app.js?v=26"></script>
 </body>
 </html>

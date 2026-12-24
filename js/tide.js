@@ -397,7 +397,7 @@ export function buildDailyTideSeries(stationId, baseDate = new Date()) {
   };
 }
 
-export function renderTideSvg(dailyData, nowDate = new Date()) {
+export function renderTideSvg(dailyData, nowDate = new Date(), showNowLine = true) {
   const { series, highs, lows, slacks = [], station } = dailyData;
   const w = 320;
   const h = 114;
@@ -467,7 +467,29 @@ export function renderTideSvg(dailyData, nowDate = new Date()) {
     <polygon points="${areaPts}" fill="rgba(56,189,248,0.16)" />
     <polyline points="${linePts}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
     ${extMarks}
-    <line x1="${nowX.toFixed(1)}" y1="${padT}" x2="${nowX.toFixed(1)}" y2="${padT + innerH}" stroke="#f8fafc" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="2,2" />
-    <circle cx="${nowX.toFixed(1)}" cy="${nowY.toFixed(1)}" r="3.5" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2" />
+    ${showNowLine ? `<line x1="${nowX.toFixed(1)}" y1="${padT}" x2="${nowX.toFixed(1)}" y2="${padT + innerH}" stroke="#f8fafc" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="2,2" /><circle cx="${nowX.toFixed(1)}" cy="${nowY.toFixed(1)}" r="3.5" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2" />` : ""}
   </svg>`;
+}
+
+/**
+ * 指定年月の各日の潮回り情報を生成（大潮ハイライトカレンダー用）
+ */
+export function buildMonthTideCalendar(year, monthIndex) {
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const firstWeekday = new Date(year, monthIndex, 1).getDay(); // 0=日
+  const days = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const noonUtc = new Date(Date.UTC(year, monthIndex, d, 12, 0) - 9 * 3600000);
+    const moonAge = getMoonAge(noonUtc);
+    const tideName = getTideNameFromMoonAge(moonAge);
+    days.push({
+      year,
+      month: monthIndex,
+      day: d,
+      moonAge,
+      tideName,
+      isSpring: tideName === "大潮",
+    });
+  }
+  return { year, month: monthIndex, firstWeekday, daysInMonth, days };
 }

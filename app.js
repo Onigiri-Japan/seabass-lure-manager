@@ -7,14 +7,15 @@ import {
   TACKLE_CAT_LABELS,
   TACKLE_DEFAULT_UNIT,
   COLOR_OPTIONS,
-} from "./js/constants.js?v=25";
-import { loadCachedWeather, fetchCurrentWeather } from "./js/weather.js?v=25";
+} from "./js/constants.js?v=26";
+import { loadCachedWeather, fetchCurrentWeather } from "./js/weather.js?v=26";
 import {
   TIDE_STATION_STORAGE_KEY,
   loadOfficialJmaTideYear,
   buildDailyTideSeries,
+  buildMonthTideCalendar,
   renderTideSvg,
-} from "./js/tide.js?v=25";
+} from "./js/tide.js?v=26";
 import {
   isValidNumber,
   escapeHtml,
@@ -30,9 +31,9 @@ import {
   extractHashSizes,
   classifyRange,
   parseTackleSizeRank,
-} from "./js/utils.js?v=25";
-import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=25";
-import { computeTripSessionStats } from "./js/trip-stats.js?v=25";
+} from "./js/utils.js?v=26";
+import { getBackupStatus, buildBackupFilename } from "./js/backup.js?v=26";
+import { computeTripSessionStats } from "./js/trip-stats.js?v=26";
 
 let catalogData = { catalogVersion: 5, lures: [] };
 let userData = null;
@@ -551,6 +552,12 @@ function bindEvents() {
   }
   const applyTideBtn = document.getElementById("btn-apply-tide");
   if (applyTideBtn) applyTideBtn.addEventListener("click", applyTideToTripForm);
+  const calPrev = document.getElementById("btn-cal-prev");
+  if (calPrev) calPrev.addEventListener("click", () => shiftCalendarMonth(-1));
+  const calNext = document.getElementById("btn-cal-next");
+  if (calNext) calNext.addEventListener("click", () => shiftCalendarMonth(1));
+  const calToday = document.getElementById("btn-cal-today");
+  if (calToday) calToday.addEventListener("click", selectCalendarToday);
 
   document.getElementById("btn-export-json").addEventListener("click", exportJson);
   const profileInput = document.getElementById("profile-name-input");
@@ -596,6 +603,11 @@ function switchTab(tab) {
   } else if (tab === "tackle") {
     document.getElementById("view-tackle").classList.add("active");
     renderTackle();
+  } else if (tab === "conditions") {
+    document.getElementById("view-conditions").classList.add("active");
+    renderWeatherWidget();
+    renderTideWidget();
+    renderTideCalendar();
   } else if (tab === "settings") {
     document.getElementById("view-settings").classList.add("active");
     updateCatalogStatusText();
@@ -635,6 +647,7 @@ function renderAll() {
   renderColorSelectOptions();
   renderWeatherWidget();
   renderTideWidget();
+  renderTideCalendar();
 }
 
 function renderSummaryBadge() {
@@ -3170,16 +3183,45 @@ function applyWeatherToTripForm() {
 
 let currentTideData = null;
 const tideOfficialRequested = new Set();
+let selectedTideDate = new Date();
+let calendarCursorYear = selectedTideDate.getFullYear();
+let calendarCursorMonth = selectedTideDate.getMonth();
+
+function isSameDay(a, b) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function buildChronologicalTideEvents(data) {
+  const events = [];
+  for (const h of data.highs || []) {
+    events.push({ kind: "high", label: "満潮", time: h.time, min: h.min, height: `${h.height}cm` });
+  }
+  for (const l of data.lows || []) {
+    events.push({ kind: "low", label: "干潮", time: l.time, min: l.min, height: `${l.height}cm` });
+  }
+  for (const s of data.slacks || []) {
+    events.push({ kind: "slack", label: `${s.kind}目安`, time: s.time, min: s.min, height: "" });
+  }
+  events.sort((a, b) => a.min - b.min);
+  return events;
+}
 
 function renderTideWidget() {
+  const dateEl = document.getElementById("tide-selected-date");
   const badgeEl = document.getElementById("today-tide-badge");
   const ageEl = document.getElementById("today-moon-age");
   const selEl = document.getElementById("tide-station-select");
+  const nextEl = document.getElementById("tide-next-event");
   const wrapEl = document.getElementById("tide-graph-wrap");
-  const extEl = document.getElementById("tide-extrema-row");
+  const tlSummary = document.getElementById("tide-timeline-summary");
+  const tlList = document.getElementById("tide-timeline-list");
   const noteEl = document.getElementById("tide-note-text");
   const linkEl = document.getElementById("tide-official-link");
-  if (!badgeEl || !wrapEl || !extEl) return;
+  if (!badgeEl || !wrapEl) return;
 
   let stationId = "oarai";
   try {
@@ -3189,16 +3231,23 @@ function renderTideWidget() {
   if (selEl) selEl.value = stationId;
 
   const now = new Date();
-  const data = buildDailyTideSeries(stationId, now);
+  const isToday = isSameDay(selectedTideDate, now);
+  const data = buildDailyTideSeries(stationId, selectedTideDate);
   currentTideData = data;
 
-  // 任意配置の気象庁公式テキストデータ (data/tide_YYYY_STN.txt) があれば自動で切替
-  const reqKey = `${now.getFullYear()}_${data.station.code}`;
+  const reqKey = `${selectedTideDate.getFullYear()}_${data.station.code}`;
   if (!tideOfficialRequested.has(reqKey)) {
     tideOfficialRequested.add(reqKey);
-    loadOfficialJmaTideYear(now.getFullYear(), data.station.code).then((loaded) => {
+    loadOfficialJmaTideYear(selectedTideDate.getFullYear(), data.station.code).then((loaded) => {
       if (loaded) renderTideWidget();
     });
+  }
+
+  if (dateEl) {
+    const wd = ["日", "月", "火", "水", "木", "金", "土"][selectedTideDate.getDay()];
+    dateEl.textContent = isToday
+      ? `今日（${selectedTideDate.getMonth() + 1}/${selectedTideDate.getDate()} ${wd}）`
+      : `${selectedTideDate.getMonth() + 1}/${selectedTideDate.getDate()}（${wd}）`;
   }
 
   badgeEl.textContent = data.tideName;
@@ -3207,26 +3256,42 @@ function renderTideWidget() {
   else if (data.tideName === "小潮" || data.tideName === "長潮") badgeEl.classList.add("neap");
   if (ageEl) ageEl.textContent = `月齢 ${data.moonAge.toFixed(1)}`;
 
-  wrapEl.innerHTML = renderTideSvg(data, now);
+  wrapEl.innerHTML = renderTideSvg(data, now, isToday);
 
-  const highText = data.highs.length
-    ? data.highs.map((x) => `${x.time} (${x.height}cm)`).join(" / ")
-    : "なし";
-  const lowText = data.lows.length
-    ? data.lows.map((x) => `${x.time} (${x.height}cm)`).join(" / ")
-    : "なし";
-  const slackText =
-    data.slacks && data.slacks.length
-      ? data.slacks.map((s) => `${s.kind} ${s.time}`).join(" / ")
-      : "";
-  const slackHtml = slackText
-    ? `<span class="tide-ext-item"><strong class="slack">潮止まり目安</strong> ${escapeHtml(slackText)}</span>`
-    : "";
-  extEl.innerHTML = `
-    <span class="tide-ext-item"><strong class="high">満潮</strong> ${escapeHtml(highText)}</span>
-    <span class="tide-ext-item"><strong class="low">干潮</strong> ${escapeHtml(lowText)}</span>
-    ${slackHtml}
-  `;
+  const events = buildChronologicalTideEvents(data);
+
+  // 次の節目1行サマリー（案A）
+  if (nextEl) {
+    if (events.length === 0) {
+      nextEl.textContent = "本日の満干データなし";
+    } else if (isToday) {
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      const next = events.find((e) => e.min >= nowMin) || events[0];
+      const prefix = next.min >= nowMin ? "次は" : "次の節目（翌日以降）";
+      nextEl.innerHTML = `<span class="tide-tl-dot ${escapeHtml(next.kind)}"></span><span>${prefix} ${escapeHtml(next.label)} ${escapeHtml(next.time)}${next.height ? `（${escapeHtml(next.height)}）` : ""}</span>`;
+    } else {
+      const first = events[0];
+      nextEl.innerHTML = `<span class="tide-tl-dot ${escapeHtml(first.kind)}"></span><span>最初の節目 ${escapeHtml(first.label)} ${escapeHtml(first.time)}${first.height ? `（${escapeHtml(first.height)}）` : ""}</span>`;
+    }
+  }
+
+  // 時系列リスト（案C・折りたたみ）
+  if (tlSummary) {
+    tlSummary.textContent = `時刻一覧を見る（${events.length}件・時系列）`;
+  }
+  if (tlList) {
+    tlList.innerHTML = events
+      .map(
+        (e) => `
+        <div class="tide-tl-row">
+          <span class="tide-tl-dot ${escapeHtml(e.kind)}"></span>
+          <span class="tide-tl-time">${escapeHtml(e.time)}</span>
+          <span class="tide-tl-label">${escapeHtml(e.label)}</span>
+          <span class="tide-tl-height">${escapeHtml(e.height)}</span>
+        </div>`
+      )
+      .join("");
+  }
 
   if (noteEl) {
     const srcLabel = data.source === "jma_official" ? "気象庁公式txt使用中" : "4分潮調和定数目安";
@@ -3238,14 +3303,69 @@ function renderTideWidget() {
     if (stationId === "tokyo") {
       linkEl.href = "https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=TK";
       linkEl.textContent = "気象庁公式（東京） ↗";
-    } else if (stationId === "hinumagawa" || stationId === "hinuma") {
-      linkEl.href = "https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=D3";
-      linkEl.textContent = "気象庁公式（大洗） ↗";
     } else {
       linkEl.href = "https://www.data.jma.go.jp/kaiyou/db/tide/suisan/suisan.php?stn=D3";
       linkEl.textContent = "気象庁公式（大洗） ↗";
     }
   }
+}
+
+function shiftCalendarMonth(delta) {
+  const dt = new Date(calendarCursorYear, calendarCursorMonth + delta, 1);
+  calendarCursorYear = dt.getFullYear();
+  calendarCursorMonth = dt.getMonth();
+  renderTideCalendar();
+}
+
+function selectCalendarToday() {
+  const now = new Date();
+  selectedTideDate = now;
+  calendarCursorYear = now.getFullYear();
+  calendarCursorMonth = now.getMonth();
+  renderTideWidget();
+  renderTideCalendar();
+}
+
+function renderTideCalendar() {
+  const titleEl = document.getElementById("tide-cal-title");
+  const gridEl = document.getElementById("tide-cal-grid");
+  if (!titleEl || !gridEl) return;
+
+  const cal = buildMonthTideCalendar(calendarCursorYear, calendarCursorMonth);
+  titleEl.textContent = `${cal.year}年${cal.month + 1}月`;
+
+  const today = new Date();
+  const cells = [];
+  for (let i = 0; i < cal.firstWeekday; i++) {
+    cells.push(`<div class="tide-cal-cell empty" aria-hidden="true"></div>`);
+  }
+  for (const d of cal.days) {
+    const cellDate = new Date(d.year, d.month, d.day);
+    const isToday = isSameDay(cellDate, today);
+    const isSelected = isSameDay(cellDate, selectedTideDate);
+    const cls = ["tide-cal-cell"];
+    if (d.tideName === "大潮") cls.push("spring");
+    else if (d.tideName === "中潮") cls.push("medium");
+    if (isToday) cls.push("today");
+    if (isSelected) cls.push("selected");
+    const shortTide = d.tideName.replace("潮", "");
+    cells.push(`
+      <button type="button" class="${cls.join(" ")}" data-cal-day="${d.day}">
+        <span class="cal-day-num">${d.day}</span>
+        <span class="cal-day-tide">${escapeHtml(shortTide)}</span>
+      </button>
+    `);
+  }
+  gridEl.innerHTML = cells.join("");
+
+  gridEl.querySelectorAll("[data-cal-day]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const day = parseInt(btn.dataset.calDay, 10);
+      selectedTideDate = new Date(calendarCursorYear, calendarCursorMonth, day);
+      renderTideWidget();
+      renderTideCalendar();
+    });
+  });
 }
 
 function applyTideToTripForm() {
